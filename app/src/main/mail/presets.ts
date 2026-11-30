@@ -30,14 +30,14 @@ export const PRESETS: MailPreset[] = [
     key: 'gmail', name: 'Gmail', category: 'personal', color: '#EA4335',
     smtp: { host: 'smtp.gmail.com', port: 465, secure: true },
     imap: { host: 'imap.gmail.com', port: 993, secure: true },
-    help: 'Requires 2-Step Verification. Create an App Password and paste it here (not your normal password).',
+    help: 'Requires 2-Step Verification. Create an App Password and paste it here (not your normal password), or use Sign in with Google.',
     helpUrl: 'https://myaccount.google.com/apppasswords', supportsOAuth: 'google', passwordLabel: 'App password'
   },
   {
     key: 'outlook', name: 'Outlook.com / Hotmail / Live', category: 'personal', color: '#0078D4',
     smtp: { host: 'smtp-mail.outlook.com', port: 587, secure: false },
     imap: { host: 'outlook.office365.com', port: 993, secure: true },
-    help: 'Use an app password (Security → Advanced security options) or sign in with Microsoft (Advanced).',
+    help: 'Use an app password (Security → Advanced security options), or use Sign in with Microsoft.',
     helpUrl: 'https://account.live.com/proofs/AppPassword', supportsOAuth: 'microsoft', passwordLabel: 'App password'
   },
   {
@@ -107,7 +107,7 @@ export const PRESETS: MailPreset[] = [
     key: 'm365', name: 'Microsoft 365 (work/school)', category: 'work', color: '#D83B01',
     smtp: { host: 'smtp.office365.com', port: 587, secure: false },
     imap: { host: 'outlook.office365.com', port: 993, secure: true },
-    help: 'Your admin must allow "Authenticated SMTP". Use an app password or sign in with Microsoft (Advanced).',
+    help: 'Your admin must allow "Authenticated SMTP". Use an app password, or use Sign in with Microsoft.',
     helpUrl: 'https://learn.microsoft.com/exchange/clients-and-mobile-in-exchange-online/authenticated-client-smtp-submission',
     supportsOAuth: 'microsoft'
   },
@@ -115,7 +115,7 @@ export const PRESETS: MailPreset[] = [
     key: 'gworkspace', name: 'Google Workspace', category: 'work', color: '#34A853',
     smtp: { host: 'smtp.gmail.com', port: 465, secure: true },
     imap: { host: 'imap.gmail.com', port: 993, secure: true },
-    help: 'Requires 2-Step Verification and an App Password, or sign in with Google (Advanced).',
+    help: 'Use Sign in with Google, or 2-Step Verification plus an App Password.',
     helpUrl: 'https://myaccount.google.com/apppasswords', supportsOAuth: 'google', passwordLabel: 'App password'
   },
   {

@@ -1,6 +1,8 @@
 // Vault-backed storage for envelopes, templates and hash-chained audit trails.
 import type { AuditAction, AuditEvent, Envelope } from '@shared/types'
-import { hasBlob, listDir, readBlob, readJson, removeBlob, sha256, uid, writeBlob, writeJson } from '../vault'
+import { promises as fs } from 'fs'
+import { join } from 'path'
+import { hasBlob, listDir, readBlob, readJson, removeBlob, sha256, uid, vaultDir, writeBlob, writeJson } from '../vault'
 
 const envDir = (id: string): string => `envelopes/${id}`
 const tplDir = (id: string): string => `templates/${id}`
@@ -130,4 +132,62 @@ export async function saveTemplate(env: Envelope, pdf: Uint8Array): Promise<Enve
 }
 export async function deleteTemplate(id: string): Promise<void> {
   await removeBlob(tplDir(id))
+}
+
+// ---- Certificate of Completion (kept next to final.pdf) ----
+export async function saveCertificate(id: string, pdf: Uint8Array): Promise<void> {
+  await writeBlob(`${envDir(id)}/certificate.pdf`, pdf)
+}
+export async function getCertificate(id: string): Promise<Buffer | null> {
+  if (!(await hasBlob(`${envDir(id)}/certificate.pdf`))) return null
+  return readBlob(`${envDir(id)}/certificate.pdf`)
+}
+
+// ---- Self-signed documents kept in history ----
+export interface SelfSignRecord {
+  id: string
+  title: string
+  createdAt: string
+  signer: string
+  fieldCount: number
+  originalHash: string
+  finalHash: string
+}
+const histDir = (id: string): string => `history/${id}`
+
+export async function saveSelfSign(rec: SelfSignRecord, finalPdf: Uint8Array, audit: AuditEvent[]): Promise<void> {
+  await writeBlob(`${histDir(rec.id)}/final.pdf`, finalPdf)
+  await writeJson(`${histDir(rec.id)}/audit.json`, audit)
+  await writeJson(`${histDir(rec.id)}/record.json`, rec)
+}
+export async function listSelfSign(): Promise<SelfSignRecord[]> {
+  const ids = await listDir('history').catch(() => [] as string[])
+  const out: SelfSignRecord[] = []
+  for (const id of ids) {
+    try {
+      if (await hasBlob(`${histDir(id)}/record.json`)) out.push(await readJson<SelfSignRecord>(`${histDir(id)}/record.json`, null as unknown as SelfSignRecord))
+    } catch { /* skip */ }
+  }
+  return out.filter(Boolean)
+}
+export async function getSelfSign(id: string): Promise<{ rec: SelfSignRecord; pdf: Buffer; audit: AuditEvent[] } | null> {
+  if (!(await hasBlob(`${histDir(id)}/record.json`))) return null
+  return {
+    rec: await readJson<SelfSignRecord>(`${histDir(id)}/record.json`, null as unknown as SelfSignRecord),
+    pdf: await readBlob(`${histDir(id)}/final.pdf`),
+    audit: await readJson<AuditEvent[]>(`${histDir(id)}/audit.json`, [])
+  }
+}
+export async function deleteSelfSign(id: string): Promise<void> {
+  await removeBlob(histDir(id))
+}
+
+/** Bytes used on disk by an envelope or self-sign record. */
+export async function sizeOf(kind: 'envelope' | 'self-sign', id: string): Promise<number> {
+  const dir = join(vaultDir(), kind === 'envelope' ? envDir(id) : histDir(id))
+  let total = 0
+  try {
+    for (const f of await fs.readdir(dir)) total += (await fs.stat(join(dir, f))).size
+  } catch { /* missing */ }
+  return total
 }

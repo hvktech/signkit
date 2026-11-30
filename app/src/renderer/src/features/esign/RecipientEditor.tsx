@@ -44,9 +44,9 @@ export default function RecipientEditor({ recipients, onChange, sequential, onSe
               <GripVertical className="size-4 text-faint" />
             )}
             <Input placeholder="Full name" value={r.name} onChange={(e) => set(r.id, { name: e.target.value })} aria-label={`Recipient ${i + 1} name`} />
-            <Input placeholder="email@example.com" type="email" value={r.email} onChange={(e) => set(r.id, { email: e.target.value })} aria-label={`Recipient ${i + 1} email`} />
-            <Select value={r.role} onChange={(v) => set(r.id, { role: v as RecipientRole })} className="w-32"
-              options={[{ value: 'signer', label: 'Needs to sign' }, { value: 'approver', label: 'Approver' }, { value: 'cc', label: 'Gets a copy' }]} />
+            <Input placeholder={r.role === 'in-person' ? 'Email (optional)' : 'email@example.com'} type="email" value={r.email} onChange={(e) => set(r.id, { email: e.target.value })} aria-label={`Recipient ${i + 1} email`} />
+            <Select value={r.role} onChange={(v) => set(r.id, { role: v as RecipientRole })} className="w-36"
+              options={[{ value: 'signer', label: 'Needs to sign' }, { value: 'in-person', label: 'Signs in person' }, { value: 'approver', label: 'Approver' }, { value: 'viewer', label: 'Needs to view' }, { value: 'cc', label: 'Gets a copy' }]} />
             <button onClick={() => setCodeOpen({ ...codeOpen, [r.id]: !codeOpen[r.id] })}
               className={cx('grid size-9 shrink-0 place-items-center rounded-lg hover:bg-sunken', r.accessCode ? 'text-accent' : 'text-muted')}
               aria-label="Access code" title="Access code">
@@ -56,7 +56,9 @@ export default function RecipientEditor({ recipients, onChange, sequential, onSe
               <Trash2 className="size-4" />
             </button>
           </div>
-          {(codeOpen[r.id] || r.accessCode) && (
+          {r.role === 'in-person' && <div className="mt-2 pl-16 text-xs text-muted">Signs on this computer when it’s their turn. No email is sent to them.</div>}
+          {(r.role === 'approver' || r.role === 'viewer') && <div className="mt-2 pl-16 text-xs text-muted">{r.role === 'approver' ? 'Approves the document. Fields are optional.' : 'Must open and confirm they reviewed it. No fields needed.'}</div>}
+          {(codeOpen[r.id] || r.accessCode) && r.role !== 'in-person' && (
             <div className="mt-2 flex items-center gap-2 pl-16">
               <Input placeholder="Optional access code (share it separately)" value={r.accessCode ?? ''} onChange={(e) => set(r.id, { accessCode: e.target.value || undefined })} className="max-w-xs" />
               <span className="text-xs text-muted">They must enter it to open the document.</span>

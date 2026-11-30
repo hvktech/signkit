@@ -1,4 +1,5 @@
 // Shared helpers for the e-sign feature (renderer side).
+import { isFilled } from '@shared/esign-logic'
 import type { Envelope, EnvelopeStatus, Field, FieldType, Recipient, RecipientStatus } from '@shared/types'
 
 export const invoke = <T = unknown>(ch: string, ...args: unknown[]): Promise<T> => window.api.invoke<T>(`esign:${ch}`, ...args)
@@ -22,7 +23,11 @@ export const FIELD_META: Record<FieldType, { label: string; w: number; h: number
   date: { label: 'Date signed', w: 100, h: 22 },
   text: { label: 'Text', w: 160, h: 22 },
   checkbox: { label: 'Checkbox', w: 18, h: 18 },
-  dropdown: { label: 'Dropdown', w: 140, h: 22 }
+  dropdown: { label: 'Dropdown', w: 140, h: 22 },
+  radio: { label: 'Radio group', w: 120, h: 48 },
+  number: { label: 'Number', w: 90, h: 22 },
+  formula: { label: 'Formula', w: 100, h: 22 },
+  attachment: { label: 'Attachment', w: 170, h: 26 }
 }
 
 export function newField(type: FieldType, recipientId: string, page: number, x: number, y: number): Field {
@@ -30,8 +35,9 @@ export function newField(type: FieldType, recipientId: string, page: number, x: 
   return {
     id: rid(), type, recipientId, page,
     x: x - m.w / 2, y: y - m.h / 2, width: m.w, height: m.h,
-    required: type !== 'checkbox',
-    options: type === 'dropdown' ? ['Option 1', 'Option 2'] : undefined
+    required: type !== 'checkbox' && type !== 'formula',
+    options: type === 'dropdown' || type === 'radio' ? ['Option 1', 'Option 2'] : undefined,
+    formula: type === 'formula' ? '' : undefined
   }
 }
 
@@ -85,6 +91,5 @@ export function toU8(d: unknown): Uint8Array {
 }
 
 export function fieldFilled(f: Field, v: string | undefined): boolean {
-  if (f.type === 'checkbox') return v === 'true'
-  return !!v
+  return isFilled(f, v)
 }

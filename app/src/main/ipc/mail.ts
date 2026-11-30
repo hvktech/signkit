@@ -5,7 +5,7 @@ import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import { readJson, writeJson, removeBlob, uid } from '../vault'
 import { PRESETS, getPreset } from '../mail/presets'
-import { runOAuth, getAccessToken, clearTokenCache, type OAuthProvider, type OAuthSecret } from '../mail/oauth'
+import { runOAuth, getAccessToken, clearTokenCache, ReconnectRequiredError, type OAuthProvider, type OAuthSecret } from '../mail/oauth'
 import type { MailAccount } from '@shared/types'
 
 // ---------- Contract types (MAIL → ESIGN) ----------
@@ -45,6 +45,20 @@ async function loadSecret(id: string): Promise<MailSecret | null> {
   return readJson<MailSecret | null>(secretPath(id), null)
 }
 
+// Saved OAuth client registrations (reused for the next account). Secrets never leave main.
+const OAUTH_CLIENTS = 'mail/oauth-clients.json'
+type OAuthClients = Partial<Record<OAuthProvider, { clientId: string; clientSecret?: string }>>
+const loadClients = (): Promise<OAuthClients> => readJson<OAuthClients>(OAUTH_CLIENTS, {})
+
+// Accounts whose refresh token stopped working and need "Reconnect".
+const RECONNECT = 'mail/oauth-reconnect.json'
+async function setNeedsReconnect(id: string, on: boolean): Promise<void> {
+  const ids = await readJson<string[]>(RECONNECT, [])
+  const has = ids.includes(id)
+  if (on === has) return
+  await writeJson(RECONNECT, on ? [...ids, id] : ids.filter((x) => x !== id))
+}
+
 async function resolveAccount(accountId?: string): Promise<MailAccount> {
   const list = await loadAccounts()
   const acc = accountId ? list.find((a) => a.id === accountId) : list.find((a) => a.isDefault) ?? list[0]
@@ -63,7 +77,19 @@ async function authFor(acc: MailAccount): Promise<
 > {
   const s = await loadSecret(acc.id)
   if (!s) throw new Error(`No password saved for ${acc.email}. Edit the account and enter it again.`)
-  if (s.kind === 'oauth') return { kind: 'oauth', user: acc.username || acc.email, accessToken: await getAccessToken(acc.id, s) }
+  if (s.kind === 'oauth') {
+    try {
+      const accessToken = await getAccessToken(acc.id, s, (refreshToken) => writeJson<MailSecret>(secretPath(acc.id), { ...s, refreshToken }))
+      await setNeedsReconnect(acc.id, false)
+      return { kind: 'oauth', user: acc.username || acc.email, accessToken }
+    } catch (e) {
+      if (e instanceof ReconnectRequiredError) {
+        await setNeedsReconnect(acc.id, true)
+        throw new Error(`${acc.email}: sign-in expired or was revoked. Click "Reconnect" in Settings → Email. (${e.message})`)
+      }
+      throw e
+    }
+  }
   return { kind: 'password', user: acc.username || acc.email, pass: s.password }
 }
 
@@ -96,12 +122,14 @@ async function imapClient(acc: MailAccount): Promise<ImapFlow> {
   })
 }
 
-function friendlyError(e: unknown): string {
+function friendlyError(e: unknown, acc?: MailAccount): string {
   const err = e as { message?: string; code?: string; responseCode?: number; authenticationFailed?: boolean; response?: string }
   const msg = [err?.message, err?.response].filter(Boolean).join(' — ') || String(e)
   const m = msg.toLowerCase()
   if (err?.code === 'EAUTH' || err?.authenticationFailed || err?.responseCode === 535 || /auth|credential|login|password|534|535/.test(m))
-    return `Sign-in was rejected. Use an app password (not your normal password), check the username, and make sure SMTP/IMAP access is enabled. (${msg})`
+    return acc && acc.auth !== 'password'
+      ? `The mail server rejected the sign-in token. Make sure IMAP is enabled for the mailbox${acc.auth === 'oauth-microsoft' ? ' and that your admin allows SMTP AUTH / IMAP for it' : ''}, or click "Reconnect". (${msg})`
+      : `Sign-in was rejected. Use an app password (not your normal password), check the username, and make sure SMTP/IMAP access is enabled. (${msg})`
   if (err?.code === 'ENOTFOUND' || /enotfound|getaddrinfo/.test(m)) return `Server not found. Check the host name. (${msg})`
   if (err?.code === 'ECONNREFUSED' || /econnrefused/.test(m)) return `Connection refused. Check the port, or that the bridge/server is running. (${msg})`
   if (err?.code === 'ETIMEDOUT' || /timeout|timed out/.test(m)) return `Connection timed out. Check port and security, or a firewall/antivirus. (${msg})`
@@ -190,7 +218,7 @@ export async function sendMail(accountId: string | undefined, mail: OutgoingMail
     })
     return { messageId: info.messageId }
   } catch (e) {
-    throw new Error(friendlyError(e))
+    throw new Error(friendlyError(e, acc))
   } finally {
     t.close()
   }
@@ -203,7 +231,7 @@ export async function fetchSignKitMail(accountId: string | undefined, sinceDays 
   try {
     await client.connect()
   } catch (e) {
-    throw new Error(friendlyError(e))
+    throw new Error(friendlyError(e, acc))
   }
   try {
     const lock = await client.getMailboxLock('INBOX')
@@ -250,7 +278,7 @@ async function testAccount(acc: MailAccount): Promise<{ smtp: ProtoResult; imap:
     const t = await transporter(acc)
     try { await t.verify(); result.smtp = { ok: true } } finally { t.close() }
   } catch (e) {
-    result.smtp = { ok: false, error: friendlyError(e) }
+    result.smtp = { ok: false, error: friendlyError(e, acc) }
   }
   if (acc.imap?.host) {
     try {
@@ -259,7 +287,7 @@ async function testAccount(acc: MailAccount): Promise<{ smtp: ProtoResult; imap:
       await c.logout().catch(() => c.close())
       result.imap = { ok: true }
     } catch (e) {
-      result.imap = { ok: false, error: friendlyError(e) }
+      result.imap = { ok: false, error: friendlyError(e, acc) }
     }
   }
   return result
@@ -286,7 +314,16 @@ function cleanAccount(input: AccountInput, id: string, hasSecret: boolean): Mail
 
 export function registerMailIpc(): void {
   ipcMain.handle('mail:presets', () => PRESETS)
-  ipcMain.handle('mail:list', () => loadAccounts())
+  ipcMain.handle('mail:list', async () => {
+    const [list, stale] = await Promise.all([loadAccounts(), readJson<string[]>(RECONNECT, [])])
+    return list.map((a) => (a.auth !== 'password' && stale.includes(a.id) ? { ...a, needsReconnect: true } : a))
+  })
+
+  /** Saved OAuth client for a provider: the ID and whether a secret is stored (the secret itself stays in main). */
+  ipcMain.handle('mail:oauthClient', async (_e, provider: OAuthProvider) => {
+    const c = (await loadClients())[provider]
+    return c?.clientId ? { clientId: c.clientId, hasSecret: !!c.clientSecret } : null
+  })
 
   ipcMain.handle('mail:save', async (_e, args: { account: AccountInput; secret?: { password: string } }) => {
     const list = await loadAccounts()
@@ -309,6 +346,7 @@ export function registerMailIpc(): void {
   ipcMain.handle('mail:delete', async (_e, id: string) => {
     await removeBlob(secretPath(id))
     clearTokenCache(id)
+    await setNeedsReconnect(id, false)
     await saveAccounts((await loadAccounts()).filter((a) => a.id !== id))
     return true
   })
@@ -348,17 +386,31 @@ export function registerMailIpc(): void {
   ipcMain.handle(
     'mail:oauthStart',
     async (_e, args: { provider: OAuthProvider; clientId: string; clientSecret?: string; presetKey?: string; fromName?: string; accountId?: string }) => {
-      const r = await runOAuth(args.provider, args.clientId.trim(), args.clientSecret?.trim() || undefined)
-      if (!r.email) throw new Error('Signed in, but the email address could not be read')
       const list = await loadAccounts()
-      const existing = list.find((a) => a.id === args.accountId) ?? list.find((a) => a.email.toLowerCase() === r.email.toLowerCase())
-      const id = existing?.id ?? uid()
-      const secret: OAuthSecret = {
-        kind: 'oauth', provider: args.provider, clientId: args.clientId.trim(),
-        clientSecret: args.clientSecret?.trim() || undefined, refreshToken: r.refreshToken
+      const target = args.accountId ? list.find((a) => a.id === args.accountId) : undefined
+      const clientId = (args.clientId || '').trim()
+      let clientSecret = args.clientSecret?.trim() || undefined
+      // Renderer omits a secret it never saw: merge the stored one (saved client, or the account being reconnected).
+      if (!clientSecret) {
+        const saved = (await loadClients())[args.provider]
+        if (saved?.clientId === clientId) clientSecret = saved.clientSecret
+        if (!clientSecret && target) {
+          const s = await loadSecret(target.id)
+          if (s?.kind === 'oauth' && s.clientId === clientId) clientSecret = s.clientSecret
+        }
       }
+      const r = await runOAuth(args.provider, clientId, clientSecret, target?.email)
+      if (!r.email) throw new Error('Signed in, but the email address could not be read')
+      if (target && target.email.toLowerCase() !== r.email.toLowerCase())
+        throw new Error(`You signed in as ${r.email}, but this account is ${target.email}. Reconnect with the same account, or add ${r.email} as a new account.`)
+      const existing = target ?? list.find((a) => a.email.toLowerCase() === r.email.toLowerCase())
+      const id = existing?.id ?? uid()
+      const secret: OAuthSecret = { kind: 'oauth', provider: args.provider, clientId, clientSecret, refreshToken: r.refreshToken }
       await writeJson<MailSecret>(secretPath(id), secret)
       clearTokenCache(id)
+      await setNeedsReconnect(id, false)
+      const clients = await loadClients()
+      await writeJson<OAuthClients>(OAUTH_CLIENTS, { ...clients, [args.provider]: { clientId, clientSecret } })
       const preset = getPreset(args.presetKey || (args.provider === 'google' ? 'gmail' : 'outlook'))!
       const acc: MailAccount = {
         id,

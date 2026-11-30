@@ -2,6 +2,20 @@
 
 export type FieldType =
   | 'signature' | 'initials' | 'name' | 'email' | 'date' | 'text' | 'checkbox' | 'dropdown'
+  | 'radio' | 'number' | 'formula' | 'attachment'
+
+export type ValidationKind = 'none' | 'email' | 'number' | 'date' | 'regex'
+export interface FieldValidation {
+  kind: ValidationKind
+  pattern?: string // regex source, for kind 'regex'
+  minLength?: number
+  maxLength?: number
+  min?: number // number fields / kind 'number'
+  max?: number
+  message?: string // custom error message
+}
+/** Show this field only when another field's value equals `equals` (checkbox: 'true'/'false'). */
+export interface FieldCondition { fieldId: string; equals: string }
 
 export interface Field {
   id: string
@@ -15,11 +29,14 @@ export interface Field {
   height: number
   required: boolean
   label?: string
-  options?: string[] // dropdown
-  value?: string // text value, 'true'/'false' for checkbox, data-URL PNG for signature/initials
+  options?: string[] // dropdown, radio
+  value?: string // attachment: data URL with ';name=<uriencoded>' param
+  validation?: FieldValidation
+  formula?: string // formula fields: e.g. "{Qty} * {Price}" (labels in braces)
+  showIf?: FieldCondition // text value, 'true'/'false' for checkbox, data-URL PNG for signature/initials
 }
 
-export type RecipientRole = 'signer' | 'approver' | 'cc'
+export type RecipientRole = 'signer' | 'approver' | 'viewer' | 'cc' | 'in-person'
 export type RecipientStatus = 'pending' | 'sent' | 'viewed' | 'signed' | 'declined'
 
 export interface Recipient {
@@ -30,9 +47,16 @@ export interface Recipient {
   order: number // signing order (1..n); equal numbers = parallel
   status: RecipientStatus
   color: string
-  accessCode?: string // optional shared-secret the signer must enter
+  accessCode?: string // optional shared-secret the signer must enter (sender side; packages carry only a salted hash)
   signedAt?: string
   declineReason?: string
+  verification?: RecipientVerification
+}
+
+export interface RecipientVerification {
+  methods: string[] // e.g. ['Email delivery', 'Access code', 'Typed full name']
+  typedName?: string
+  at: string
 }
 
 export type EnvelopeStatus = 'draft' | 'sent' | 'completed' | 'declined' | 'voided' | 'expired'
@@ -55,11 +79,16 @@ export interface Envelope {
   currentHash: string
   pageCount: number
   isTemplate?: boolean
+  sentAt?: string
+  lastReminderAt?: string
+  voidReason?: string
+  completedAt?: string
 }
 
 export type AuditAction =
   | 'created' | 'sent' | 'reminded' | 'imported' | 'viewed' | 'signed' | 'declined'
   | 'completed' | 'voided' | 'downloaded' | 'sealed' | 'mail-received'
+  | 'expired' | 'corrected' | 'resent' | 'approved' | 'verified' | 'exported'
 
 export interface AuditEvent {
   id: string
@@ -128,4 +157,17 @@ export interface SignPackageManifest {
   envelope: Envelope
   forRecipientId: string
   replyTo: string
+}
+
+/** A finished item kept in the vault: a completed/declined/voided/expired envelope, or a self-signed document. */
+export interface HistoryRecord {
+  id: string
+  kind: 'envelope' | 'self-sign'
+  title: string
+  status: EnvelopeStatus
+  createdAt: string
+  finishedAt: string
+  parties: string[] // "Name <email>"
+  hasFinal: boolean
+  sizeBytes: number
 }

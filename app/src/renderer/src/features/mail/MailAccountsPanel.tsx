@@ -1,11 +1,14 @@
-// Email accounts: list, add (provider picker → form), test, default, delete, advanced OAuth.
+// Email accounts: list, add (provider picker → sign-in or app-password form), test, default, delete, reconnect.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Mail, Plus, Trash2, Star, PlugZap, Send, ShieldCheck, ExternalLink, Eye, EyeOff, ChevronDown, ChevronLeft,
-  CheckCircle2, XCircle, MinusCircle, KeyRound
+  CheckCircle2, XCircle, MinusCircle, KeyRound, RefreshCw
 } from 'lucide-react'
 import type { MailAccount } from '@shared/types'
 import { Button, Input, Field, Card, Badge, Modal, Empty, Select, toast, cx } from '../../components/ui'
+import { OAuthSetup, providerName } from './OAuthSetup'
+
+type Account = MailAccount & { needsReconnect?: boolean }
 
 type Server = { host: string; port: number; secure: boolean }
 interface Preset {
@@ -63,17 +66,18 @@ function ResultLine({ label, r }: { label: string; r: ProtoResult }) {
 }
 
 export default function MailAccountsPanel() {
-  const [accounts, setAccounts] = useState<MailAccount[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [presets, setPresets] = useState<Preset[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [results, setResults] = useState<Record<string, TestResult>>({})
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<MailAccount | null>(null)
+  const [reconnect, setReconnect] = useState<MailAccount | null>(null)
   const [confirmDel, setConfirmDel] = useState<MailAccount | null>(null)
 
   const refresh = useCallback(async () => {
-    try { setAccounts(await api.invoke<MailAccount[]>('mail:list')) } catch (e) { toast.error(e) }
+    try { setAccounts(await api.invoke<Account[]>('mail:list')) } catch (e) { toast.error(e) }
   }, [])
 
   useEffect(() => {
@@ -127,7 +131,10 @@ export default function MailAccountsPanel() {
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium">{a.email}</span>
                       {a.isDefault && <Badge tone="accent">Default</Badge>}
-                      {a.auth !== 'password' && <Badge tone="ok"><KeyRound className="size-3" />OAuth</Badge>}
+                      {a.auth === 'oauth-google' && <Badge tone="ok"><KeyRound className="size-3" />Google sign-in</Badge>}
+                      {a.auth === 'oauth-microsoft' && <Badge tone="ok"><KeyRound className="size-3" />Microsoft sign-in</Badge>}
+                      {a.auth === 'password' && !p?.api && <Badge>App password</Badge>}
+                      {a.needsReconnect && <Badge tone="danger">Sign-in expired</Badge>}
                       {!a.imap && <Badge>Send-only</Badge>}
                     </div>
                     <div className="truncate text-xs text-muted">
@@ -135,6 +142,12 @@ export default function MailAccountsPanel() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
+                    {a.auth !== 'password' && (
+                      <Button size="sm" variant={a.needsReconnect ? 'primary' : 'ghost'} icon={<RefreshCw className="size-4" />}
+                        onClick={() => setReconnect(a)}>
+                        Reconnect
+                      </Button>
+                    )}
                     {!a.isDefault && (
                       <Button size="sm" variant="ghost" icon={<Star className="size-4" />} loading={busy === 'def' + a.id}
                         onClick={() => run('def' + a.id, async () => { await api.invoke('mail:setDefault', a.id); await refresh() })}>
@@ -145,13 +158,14 @@ export default function MailAccountsPanel() {
                       onClick={() => run('test' + a.id, async () => {
                         const res = await api.invoke<TestResult>('mail:test', a.id)
                         setResults((s) => ({ ...s, [a.id]: res }))
+                        if (a.auth !== 'password') await refresh()
                         if (res.smtp.ok && (res.imap.ok || res.imap.skipped)) toast.ok('Connection works')
                       })}>
                       Test
                     </Button>
                     <Button size="sm" variant="ghost" icon={<Send className="size-4" />} loading={busy === 'send' + a.id}
                       onClick={() => run('send' + a.id, async () => {
-                        await api.invoke('mail:sendTest', a.id)
+                        try { await api.invoke('mail:sendTest', a.id) } finally { if (a.auth !== 'password') void refresh() }
                         toast.ok(`Test email sent to ${a.email}`)
                       })}>
                       Send test
@@ -176,11 +190,12 @@ export default function MailAccountsPanel() {
       )}
 
       <AddAccountModal
-        open={adding || !!editing}
+        open={adding || !!editing || !!reconnect}
         presets={presets}
-        editing={editing}
-        onClose={() => { setAdding(false); setEditing(null) }}
-        onSaved={async () => { setAdding(false); setEditing(null); await refresh() }}
+        editing={editing ?? reconnect}
+        reconnect={!!reconnect}
+        onClose={() => { setAdding(false); setEditing(null); setReconnect(null) }}
+        onSaved={async () => { setAdding(false); setEditing(null); setReconnect(null); setResults({}); await refresh() }}
       />
 
       <Modal
@@ -233,8 +248,8 @@ function formFrom(p: Preset, acc?: MailAccount | null): Form {
 }
 
 function AddAccountModal({
-  open, presets, editing, onClose, onSaved
-}: { open: boolean; presets: Preset[]; editing: MailAccount | null; onClose: () => void; onSaved: () => void }) {
+  open, presets, editing, reconnect, onClose, onSaved
+}: { open: boolean; presets: Preset[]; editing: MailAccount | null; reconnect?: boolean; onClose: () => void; onSaved: () => void }) {
   const [preset, setPreset] = useState<Preset | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [showPw, setShowPw] = useState(false)
@@ -242,14 +257,13 @@ function AddAccountModal({
   const [usernameTouched, setUsernameTouched] = useState(false)
   const [test, setTest] = useState<TestResult | null>(null)
   const [busy, setBusy] = useState<'test' | 'save' | 'oauth' | null>(null)
-  const [showOAuth, setShowOAuth] = useState(false)
-  const [clientId, setClientId] = useState('')
-  const [clientSecret, setClientSecret] = useState('')
+  const [mode, setMode] = useState<'oauth' | 'password'>('oauth')
 
   useEffect(() => {
     if (!open) return
-    setTest(null); setShowPw(false); setShowOAuth(false); setClientId(''); setClientSecret('')
+    setTest(null); setShowPw(false)
     if (editing) {
+      setMode(editing.auth === 'password' ? 'password' : 'oauth')
       const p = presets.find((x) => x.key === editing.provider) ?? presets.find((x) => x.key === 'custom')!
       setPreset(p); setForm(formFrom(p, editing)); setUsernameTouched(true); setShowServer(p.key === 'custom')
     } else {
@@ -259,6 +273,7 @@ function AddAccountModal({
 
   const pick = (p: Preset): void => {
     setPreset(p); setForm(formFrom(p)); setUsernameTouched(!!p.username); setShowServer(p.key === 'custom'); setTest(null)
+    setMode(p.supportsOAuth ? 'oauth' : 'password')
   }
 
   const set = (patch: Partial<Form>): void => {
@@ -305,28 +320,33 @@ function AddAccountModal({
     } catch (e) { toast.error(e) } finally { setBusy(null) }
   }
 
-  const doOAuth = async (): Promise<void> => {
+  const doOAuth = async (clientId: string, clientSecret?: string): Promise<void> => {
     if (!preset?.supportsOAuth) return
     setBusy('oauth')
     try {
       const r = await window.api.invoke<{ email: string }>('mail:oauthStart', {
-        provider: preset.supportsOAuth, clientId, clientSecret: clientSecret || undefined,
+        provider: preset.supportsOAuth, clientId, clientSecret,
         presetKey: preset.key, fromName: form?.fromName, accountId: editing?.id
       })
-      toast.ok(`Signed in as ${r.email}`)
+      toast.ok(reconnect ? `Reconnected ${r.email}` : `Signed in as ${r.email}`)
       onSaved()
     } catch (e) { toast.error(e) } finally { setBusy(null) }
   }
 
   const testOk = test && test.smtp.ok && (test.imap.ok || test.imap.skipped)
+  const oauthMode = !!preset?.supportsOAuth && mode === 'oauth'
+  const pName = preset?.supportsOAuth ? providerName(preset.supportsOAuth) : ''
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={editing ? 'Edit email account' : preset ? `Add ${preset.name}` : 'Add email account'}
+      title={reconnect && editing ? `Reconnect ${editing.email}` : editing ? 'Edit email account' : preset ? `Add ${preset.name}` : 'Add email account'}
       width={preset ? 600 : 720}
-      footer={preset && form ? <>
+      footer={preset && form && oauthMode ? (!editing ? <>
+        <Button variant="ghost" icon={<ChevronLeft className="size-4" />} onClick={() => { setPreset(null); setForm(null) }}>Back</Button>
+        <div className="flex-1" />
+      </> : undefined) : preset && form ? <>
         {!editing && <Button variant="ghost" icon={<ChevronLeft className="size-4" />} onClick={() => { setPreset(null); setForm(null) }}>Back</Button>}
         <div className="flex-1" />
         <Button icon={<PlugZap className="size-4" />} loading={busy === 'test'} disabled={!valid || !!busy} onClick={doTest}>
@@ -364,6 +384,29 @@ function AddAccountModal({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          {preset.supportsOAuth && !editing && (
+            <div role="tablist" aria-label="Sign-in method" className="grid grid-cols-2 gap-1 rounded-lg bg-sunken p-1">
+              {(['oauth', 'password'] as const).map((m) => (
+                <button
+                  key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
+                  className={cx(
+                    'flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-accent/30',
+                    mode === m ? 'bg-panel text-ink shadow-sm' : 'text-muted hover:text-ink'
+                  )}
+                >
+                  {m === 'oauth' ? <><KeyRound className="size-4" />Sign in with {pName}</> : <>{preset.passwordLabel ?? 'App password'}</>}
+                </button>
+              ))}
+            </div>
+          )}
+          {oauthMode ? (
+            <OAuthSetup
+              provider={preset.supportsOAuth!}
+              busy={busy === 'oauth'}
+              reconnectEmail={reconnect ? editing?.email : undefined}
+              onSignIn={(id, secret) => { void doOAuth(id, secret) }}
+            />
+          ) : <>
           <div className="flex items-start gap-3 rounded-lg bg-sunken px-3 py-2.5">
             <Logo preset={preset} size={28} />
             <div className="flex-1 text-[13px] text-muted">
@@ -438,52 +481,7 @@ function AddAccountModal({
             </div>
           )}
 
-          {preset.supportsOAuth && (
-            <div className="rounded-lg border border-line">
-              <button
-                type="button" onClick={() => setShowOAuth((s) => !s)} aria-expanded={showOAuth}
-                className="flex w-full items-center justify-between px-3 py-2 text-[13px] font-medium"
-              >
-                Advanced: sign in with {preset.supportsOAuth === 'google' ? 'Google' : 'Microsoft'}
-                <ChevronDown className={cx('size-4 text-muted transition-transform', showOAuth && 'rotate-180')} />
-              </button>
-              {showOAuth && (
-                <div className="flex flex-col gap-3 border-t border-line px-3 py-3">
-                  <ol className="list-decimal space-y-1 pl-5 text-xs text-muted">
-                    {preset.supportsOAuth === 'google' ? <>
-                      <li>In Google Cloud Console, create a project and enable the Gmail API.</li>
-                      <li>Configure the OAuth consent screen and add yourself as a test user.</li>
-                      <li>Create credentials → OAuth client ID → type "Desktop app".</li>
-                      <li>Paste the Client ID and Client secret below, then sign in.</li>
-                    </> : <>
-                      <li>In the Azure portal → App registrations, register a new app.</li>
-                      <li>Add platform "Mobile and desktop applications" with redirect URI http://localhost.</li>
-                      <li>Under API permissions add Office 365 Exchange Online: SMTP.Send and IMAP.AccessAsUser.All.</li>
-                      <li>Paste the Application (client) ID below, then sign in.</li>
-                    </>}
-                  </ol>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Client ID">
-                      <Input value={clientId} onChange={(e) => setClientId(e.target.value)} />
-                    </Field>
-                    <Field label={preset.supportsOAuth === 'google' ? 'Client secret' : 'Client secret (optional)'}>
-                      <Input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" />
-                    </Field>
-                  </div>
-                  <div>
-                    <Button
-                      icon={<KeyRound className="size-4" />} loading={busy === 'oauth'}
-                      disabled={!clientId || (preset.supportsOAuth === 'google' && !clientSecret) || !!busy}
-                      onClick={doOAuth}
-                    >
-                      Sign in with {preset.supportsOAuth === 'google' ? 'Google' : 'Microsoft'}
-                    </Button>
-                    <p className="mt-1.5 text-xs text-muted">Opens your browser. Only a refresh token is stored, encrypted on this computer.</p>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          </>}
         </div>
       )}
     </Modal>

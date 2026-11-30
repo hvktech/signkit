@@ -4,6 +4,7 @@ import { pdflibAddPlaceholder } from '@signpdf/placeholder-pdf-lib'
 import { P12Signer } from '@signpdf/signer-p12'
 import signpdf from '@signpdf/signpdf'
 import type { AuditEvent, Envelope, Field } from '@shared/types'
+import { attachmentName, effectiveValues, isVisible, roleLabel } from '@shared/esign-logic'
 import { sha256 } from '../vault'
 import { commonName, getSigner } from './cert'
 
@@ -27,29 +28,51 @@ function fitText(font: PDFFont, text: string, maxW: number, maxSize: number): nu
   return size
 }
 
-/** Draw field values onto the document (only fields that have a value). */
+/** Draw field values onto the document (only visible fields that have a value). Attachments are embedded as PDF file attachments. */
 export async function stampFields(pdf: PDFDocument, fields: Field[]): Promise<void> {
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   const pages = pdf.getPages()
+  const eff = effectiveValues(fields, {})
+  const c = rgb(0.1, 0.1, 0.15)
   for (const f of fields) {
     const page = pages[f.page]
-    if (!page || f.value == null || f.value === '') continue
+    const value = eff[f.id]
+    if (!page || value == null || value === '') continue
+    if (!isVisible(f, fields, eff)) continue
     if (f.type === 'signature' || f.type === 'initials') {
-      const bytes = dataUrlBytes(f.value)
+      const bytes = dataUrlBytes(value)
       if (!bytes) continue
-      const img = f.value.startsWith('data:image/png') ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes)
+      const img = value.startsWith('data:image/png') ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes)
       const s = Math.min(f.width / img.width, f.height / img.height)
       const w = img.width * s
       const h = img.height * s
       page.drawImage(img, { x: f.x + (f.width - w) / 2, y: f.y + (f.height - h) / 2, width: w, height: h })
     } else if (f.type === 'checkbox') {
-      if (f.value !== 'true') continue
+      if (value !== 'true') continue
       const t = Math.max(1, Math.min(f.width, f.height) / 9)
-      const c = rgb(0.1, 0.1, 0.15)
       page.drawLine({ start: { x: f.x + f.width * 0.18, y: f.y + f.height * 0.5 }, end: { x: f.x + f.width * 0.42, y: f.y + f.height * 0.22 }, thickness: t, color: c })
       page.drawLine({ start: { x: f.x + f.width * 0.42, y: f.y + f.height * 0.22 }, end: { x: f.x + f.width * 0.84, y: f.y + f.height * 0.82 }, thickness: t, color: c })
+    } else if (f.type === 'radio') {
+      const opts = f.options ?? []
+      const rowH = f.height / Math.max(1, opts.length)
+      const size = Math.min(10, rowH * 0.7)
+      opts.forEach((o, i) => {
+        const cy = f.y + f.height - rowH * (i + 0.5)
+        const r = size / 2
+        page.drawCircle({ x: f.x + r + 2, y: cy, size: r, borderColor: c, borderWidth: 0.8 })
+        if (o === value) page.drawCircle({ x: f.x + r + 2, y: cy, size: r * 0.55, color: c })
+        page.drawText(safe(o), { x: f.x + size + 6, y: cy - size * 0.35, size: size, font, color: c })
+      })
+    } else if (f.type === 'attachment') {
+      const m = /^data:([^;,]+)?[^,]*;base64,(.+)$/.exec(value)
+      if (!m) continue
+      const name = attachmentName(value)
+      await pdf.attach(Buffer.from(m[2], 'base64'), name, { mimeType: m[1] || 'application/octet-stream', description: `Uploaded by signer for "${f.label || 'Attachment'}"` })
+      const text = safe(`Attached: ${name}`)
+      const size = fitText(font, text, f.width - 4, Math.min(10, f.height * 0.7))
+      page.drawText(text, { x: f.x + 2, y: f.y + (f.height - size) / 2 + size * 0.22, size, font, color: rgb(0.2, 0.25, 0.7) })
     } else {
-      const text = safe(f.value)
+      const text = safe(value)
       const size = fitText(font, text, f.width - 4, Math.min(12, f.height * 0.7))
       page.drawText(text, { x: f.x + 2, y: f.y + (f.height - size) / 2 + size * 0.22, size, font, color: rgb(0.08, 0.08, 0.12) })
     }
@@ -116,7 +139,7 @@ export async function appendCertificate(
   kv('Envelope ID', env.id, mono)
   kv('Sender', `${env.senderName} <${env.senderEmail}>`)
   kv('Created', fmt(env.createdAt))
-  kv('Completed', fmt(new Date().toISOString()))
+  kv(env.status === 'completed' || env.status === 'sent' ? 'Completed' : 'Status', env.status === 'completed' || env.status === 'sent' ? fmt(env.completedAt ?? new Date().toISOString()) : env.status)
   kv('Pages', String(env.pageCount))
   kv('Original SHA-256', hashes.original, mono)
   kv('Signed SHA-256', hashes.final, mono)
@@ -133,15 +156,20 @@ export async function appendCertificate(
   rule()
   y -= 14
   for (const r of env.recipients) {
-    ensure(34)
+    ensure(46)
     text(r.name, cols[0], 9.5, bold, INK, 145)
-    text(r.role, cols[1], 9.5)
+    text(roleLabel(r.role), cols[1], 9.5, font, INK, 78)
     text(r.status, cols[2], 9.5, font, r.status === 'signed' ? rgb(0.1, 0.55, 0.3) : r.status === 'declined' ? rgb(0.8, 0.2, 0.2) : INK)
     text(r.signedAt ? fmt(r.signedAt) : '-', cols[3], 9)
     y -= 12
     text(r.email, cols[0], 8.5, font, MUTED, 220)
     if (r.declineReason) text(`Reason: ${r.declineReason}`, cols[2], 8.5, font, MUTED, W - M - cols[2])
-    y -= 10
+    y -= 11
+    const ver = r.verification
+      ? `Verified by: ${r.verification.methods.join(', ')}${r.verification.typedName ? ` - typed name "${r.verification.typedName}"` : ''}`
+      : r.role === 'cc' ? 'Receives a copy' : 'Verified by: Email delivery'
+    text(ver, cols[0], 8, font, MUTED, W - 2 * M)
+    y -= 8
     rule()
     y -= 14
   }
@@ -219,4 +247,13 @@ export async function stampOnly(original: Uint8Array, fields: Field[]): Promise<
   const pdf = await PDFDocument.load(original, { ignoreEncryption: true })
   await stampFields(pdf, fields)
   return pdf.save()
+}
+
+/** Standalone Certificate of Completion / audit trail PDF (kept in history, exportable). */
+export async function certificatePdf(env: Envelope, audit: AuditEvent[], finalHash: string): Promise<Buffer> {
+  const pdf = await PDFDocument.create()
+  await appendCertificate(pdf, { ...env, pageCount: 0 }, audit, { original: env.originalHash, final: finalHash || '-' })
+  pdf.setTitle(`${env.title} - Certificate of Completion`)
+  pdf.setProducer('SignKit')
+  return Buffer.from(await pdf.save())
 }

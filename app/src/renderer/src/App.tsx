@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
-  Home, Wrench, PenLine, Send, LayoutTemplate, ShieldCheck, Settings, Lock, Sun, Moon
+  Home, Wrench, PenLine, Send, LayoutTemplate, ShieldCheck, Settings, Lock, Sun, Moon, History
 } from 'lucide-react'
 import { useNav, type Route } from './lib/nav'
 import { cx, Toaster } from './components/ui'
 import HomePage from './features/home/HomePage'
 import { ToolsPage, ToolPage } from './features/tools/ToolsPage'
 import {
-  SelfSignPage, EnvelopesPage, EnvelopeNewPage, EnvelopeDetailPage, SignPackagePage, TemplatesPage, VerifyPage
+  SelfSignPage, EnvelopesPage, EnvelopeNewPage, EnvelopeDetailPage, SignPackagePage, TemplatesPage, VerifyPage,
+  HistoryPage, BulkSendPage
 } from './features/esign'
 import SettingsPage from './features/settings/SettingsPage'
 
@@ -16,13 +17,15 @@ const NAV: { key: Route['name']; label: string; icon: ReactNode; route: Route }[
   { key: 'tools', label: 'PDF Tools', icon: <Wrench className="size-4" />, route: { name: 'tools' } },
   { key: 'self-sign', label: 'Sign myself', icon: <PenLine className="size-4" />, route: { name: 'self-sign' } },
   { key: 'envelopes', label: 'Envelopes', icon: <Send className="size-4" />, route: { name: 'envelopes' } },
+  { key: 'history', label: 'History', icon: <History className="size-4" />, route: { name: 'history' } },
   { key: 'templates', label: 'Templates', icon: <LayoutTemplate className="size-4" />, route: { name: 'templates' } },
   { key: 'verify', label: 'Verify', icon: <ShieldCheck className="size-4" />, route: { name: 'verify' } }
 ]
 
 function activeKey(r: Route): Route['name'] {
   if (r.name === 'tool') return 'tools'
-  if (r.name === 'envelope' || r.name === 'envelope-new' || r.name === 'sign-package') return 'envelopes'
+  if (r.name === 'envelope' || r.name === 'envelope-new' || r.name === 'sign-package' || r.name === 'host-sign') return 'envelopes'
+  if (r.name === 'bulk-send') return 'templates'
   return r.name
 }
 
@@ -109,6 +112,9 @@ export default function App() {
             {route.name === 'sign-package' && <SignPackagePage path={route.path} />}
             {route.name === 'templates' && <TemplatesPage />}
             {route.name === 'verify' && <VerifyPage />}
+            {route.name === 'history' && <HistoryPage />}
+            {route.name === 'bulk-send' && <BulkSendPage templateId={route.templateId} />}
+            {route.name === 'host-sign' && <SignPackagePage key={route.recipientId} host={{ envelopeId: route.id, recipientId: route.recipientId }} />}
             {route.name === 'settings' && <SettingsPage tab={route.tab} />}
           </div>
         </div>

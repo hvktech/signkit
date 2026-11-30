@@ -1,6 +1,7 @@
 // Recipient side: open a .signkit package, review, fill own fields, sign or decline, reply.
 import { useEffect, useMemo, useState } from 'react'
-import { FolderOpen, KeyRound, ArrowRight, CheckCircle2, Mail, Save, XCircle, PenLine, ShieldCheck, FileSignature } from 'lucide-react'
+import { FolderOpen, KeyRound, ArrowRight, CheckCircle2, Mail, Save, XCircle, PenLine, ShieldCheck, FileSignature, UserCheck, ArrowLeft } from 'lucide-react'
+import { doneLabel, effectiveValues, isVisible, normName, validateRecipient } from '@shared/esign-logic'
 import type { Field, MailAccount, Recipient, SignPackageManifest } from '@shared/types'
 import { Button, Card, Field as FormField, Input, Modal, PageHeader, cx, toast } from '@/components/ui'
 import { useNav } from '@/lib/nav'
@@ -9,15 +10,17 @@ import { FieldFill, FieldValueView } from './Fields'
 import SignatureDialog from './SignatureDialog'
 import { fieldFilled, invoke, toU8, today } from './lib'
 
-type Stage = 'pick' | 'code' | 'sign' | 'done'
+type Stage = 'pick' | 'code' | 'identity' | 'sign' | 'done'
 
-export default function SignPackagePage({ path }: { path?: string }) {
+/** Recipient signing screen. With `host`, runs as in-person signing on the sender's computer. */
+export default function SignPackagePage({ path, host }: { path?: string; host?: { envelopeId: string; recipientId: string } }) {
   const { go } = useNav()
   const [stage, setStage] = useState<Stage>('pick')
   const [manifest, setManifest] = useState<SignPackageManifest | null>(null)
   const [pdf, setPdf] = useState<Uint8Array | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(!!host)
   const [code, setCode] = useState('')
+  const [typedName, setTypedName] = useState('')
   const [consent, setConsent] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -32,14 +35,20 @@ export default function SignPackagePage({ path }: { path?: string }) {
 
   const me: Recipient | undefined = manifest?.envelope.recipients.find((r) => r.id === manifest.forRecipientId)
   const env = manifest?.envelope
+  const allFields = env?.fields ?? []
+  const eff = useMemo(() => effectiveValues(allFields, values), [allFields, values])
   const myFields = useMemo(() => (env && me ? env.fields.filter((f) => f.recipientId === me.id).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x) : []), [env, me])
-  const required = myFields.filter((f) => f.required)
-  const doneCount = required.filter((f) => fieldFilled(f, values[f.id])).length
+  const shown = myFields.filter((f) => isVisible(f, allFields, eff))
+  const required = shown.filter((f) => f.required && f.type !== 'formula')
+  const doneCount = required.filter((f) => fieldFilled(f, eff[f.id])).length
+  const actionWord = me?.role === 'approver' ? 'Approve' : me?.role === 'viewer' ? 'Confirm' : 'Finish'
 
-  const open = async (src: string | Uint8Array): Promise<void> => {
+  const open = async (src: string | Uint8Array | null): Promise<void> => {
     setLoading(true)
     try {
-      const r = await invoke<{ manifest: SignPackageManifest; pdf: Uint8Array }>('openPackage', src)
+      const r = host
+        ? await invoke<{ manifest: SignPackageManifest; pdf: Uint8Array }>('hostPackage', host.envelopeId, host.recipientId)
+        : await invoke<{ manifest: SignPackageManifest; pdf: Uint8Array }>('openPackage', src)
       const m = r.manifest
       const rec = m.envelope.recipients.find((x) => x.id === m.forRecipientId)
       if (!rec) throw new Error('This package is not addressed to anyone')
@@ -47,20 +56,20 @@ export default function SignPackagePage({ path }: { path?: string }) {
         toast.info('This is a reply file. Import it from Envelopes on the sender’s computer.')
         return
       }
-      setManifest(m); setPdf(toU8(r.pdf)); setConsent(false); setCode('')
+      setManifest(m); setPdf(toU8(r.pdf)); setConsent(false); setCode(''); setTypedName('')
       const init: Record<string, string> = {}
       for (const f of m.envelope.fields.filter((x) => x.recipientId === rec.id)) {
         if (f.type === 'name') init[f.id] = rec.name
         else if (f.type === 'email') init[f.id] = rec.email
         else if (f.type === 'date') init[f.id] = today()
-        else if (f.value && (f.type === 'text' || f.type === 'dropdown')) init[f.id] = f.value
+        else if (f.value && (f.type === 'text' || f.type === 'dropdown' || f.type === 'number' || f.type === 'radio')) init[f.id] = f.value
       }
       setValues(init)
-      setStage(rec.accessCode ? 'code' : 'sign')
+      setStage(rec.accessCode && !host ? 'code' : 'identity')
     } catch (e) { toast.error(e) } finally { setLoading(false) }
   }
 
-  useEffect(() => { if (path) open(path) }, [path]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (host) open(null); else if (path) open(path) }, [path, host?.envelopeId, host?.recipientId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { window.api.invoke<MailAccount[]>('mail:list').then((a) => setHasMail(!!a?.length)).catch(() => {}) }, [])
 
   const pick = async (): Promise<void> => {
@@ -69,7 +78,7 @@ export default function SignPackagePage({ path }: { path?: string }) {
   }
 
   const checkCode = async (): Promise<void> => {
-    if (await invoke<boolean>('checkAccessCode', manifest, code)) setStage('sign')
+    if (await invoke<boolean>('checkAccessCode', manifest, code)) setStage('identity')
     else toast.error('That access code is not correct')
   }
 
@@ -82,11 +91,20 @@ export default function SignPackagePage({ path }: { path?: string }) {
   const nextField = (): void => {
     const idx = myFields.findIndex((f) => f.id === activeId)
     const ordered = [...myFields.slice(idx + 1), ...myFields.slice(0, idx + 1)]
-    const target = ordered.find((f) => f.required && !fieldFilled(f, values[f.id])) ?? ordered.find((f) => !fieldFilled(f, values[f.id]))
+    const pending = ordered.filter((f) => f.type !== 'formula' && isVisible(f, allFields, eff))
+    const target = pending.find((f) => f.required && !fieldFilled(f, eff[f.id])) ?? pending.find((f) => !fieldFilled(f, eff[f.id]))
     if (target) {
       focusField(target)
       if ((target.type === 'signature' || target.type === 'initials')) sign(target)
-    } else setFinishOpen(true)
+    } else finish()
+  }
+
+  const finish = (): void => {
+    if (!me || !env) return
+    const errs = validateRecipient(env.fields, me.id, values)
+    const first = myFields.find((f) => errs[f.id])
+    if (first) { toast.error(errs[first.id]); focusField(first); return }
+    setFinishOpen(true)
   }
 
   const sign = (f: Field): void => {
@@ -98,7 +116,14 @@ export default function SignPackagePage({ path }: { path?: string }) {
   const submit = async (action: 'sign' | 'decline', send: boolean): Promise<void> => {
     setBusy(send ? 'send' : 'save')
     try {
-      const r = await invoke<{ sent: boolean; path: string | null }>('submitSignature', { manifest, values, action, reason, send, pdf })
+      const clean = Object.fromEntries(Object.entries(values).filter(([id]) => { const f = allFields.find((x) => x.id === id); return f && isVisible(f, allFields, eff) }))
+      if (host) {
+        await invoke('hostSubmit', { manifest, values: clean, action, reason, pdf, typedName })
+        toast.ok(action === 'sign' ? `${me?.name} completed in person` : `${me?.name} declined`)
+        go({ name: 'envelope', id: host.envelopeId })
+        return
+      }
+      const r = await invoke<{ sent: boolean; path: string | null }>('submitSignature', { manifest, values: clean, action, reason, send, pdf, typedName, code })
       if (!r.sent && !r.path) return
       setDoneInfo({ action, ...r })
       setFinishOpen(false); setDeclineOpen(false)
@@ -107,6 +132,7 @@ export default function SignPackagePage({ path }: { path?: string }) {
   }
 
   // ---------- Render ----------
+  if (stage === 'pick' && host) return <div className="p-10 text-center text-sm text-muted">{loading ? 'Preparing in-person signing…' : 'Could not open this signer.'}</div>
   if (stage === 'pick') {
     return (
       <div className="mx-auto max-w-[720px]">
@@ -133,6 +159,29 @@ export default function SignPackagePage({ path }: { path?: string }) {
           <form className="mt-5 flex gap-2" onSubmit={(e) => { e.preventDefault(); checkCode() }}>
             <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Access code" autoFocus aria-label="Access code" />
             <Button variant="primary" type="submit">Continue</Button>
+          </form>
+        </Card>
+      </div>
+    )
+  }
+
+  if (stage === 'identity' && env && me) {
+    const ok = normName(typedName) === normName(me.name)
+    return (
+      <div className="mx-auto max-w-[480px] pt-16">
+        <Card className="p-6">
+          <div className="mb-4 grid size-11 place-items-center rounded-xl bg-accent-soft text-accent"><UserCheck className="size-5" /></div>
+          <h2 className="text-lg font-semibold">Confirm your identity</h2>
+          <p className="mt-1 text-sm text-muted">
+            {host ? `In-person signing hosted by ${env.senderName}. ` : ''}This document is for <b className="text-ink">{me.name}</b>{me.email ? ` (${me.email})` : ''}. Type your full name to continue. It is recorded in the audit trail.
+          </p>
+          <form className="mt-5 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (ok) setStage('sign') }}>
+            <Input value={typedName} onChange={(e) => setTypedName(e.target.value)} placeholder={me.name} autoFocus aria-label="Your full name" />
+            {typedName && !ok && <span className="text-xs text-danger">The name must match {me.name}.</span>}
+            <div className="flex justify-between">
+              {host ? <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => go({ name: 'envelope', id: host.envelopeId })}>Back</Button> : <span />}
+              <Button variant="primary" type="submit" disabled={!ok}>I am {me.name.split(/\s+/)[0]}</Button>
+            </div>
           </form>
         </Card>
       </div>
@@ -167,7 +216,7 @@ export default function SignPackagePage({ path }: { path?: string }) {
 
   return (
     <div className="mx-auto max-w-[1180px]">
-      <PageHeader title={env.title} subtitle={`From ${env.senderName} · ${env.senderEmail}`}
+      <PageHeader title={env.title} subtitle={host ? `In-person signing · ${me.name} · hosted by ${env.senderName}` : `From ${env.senderName} · ${env.senderEmail}`}
         actions={<Button variant="ghost" className="text-danger" icon={<XCircle className="size-4" />} onClick={() => setDeclineOpen(true)}>Decline</Button>} />
 
       {(env.message || !consent) && (
@@ -194,20 +243,20 @@ export default function SignPackagePage({ path }: { path?: string }) {
         <div className="flex items-center gap-2 text-[13px]">
           <span className="size-2.5 rounded-full" style={{ background: me.color }} />
           <span className="font-medium">{me.name}</span>
-          <span className="text-muted">· {doneCount} of {required.length} required fields</span>
+          <span className="text-muted">· {required.length ? `${doneCount} of ${required.length} required fields` : me.role === 'viewer' ? 'Review the document, then confirm' : 'No required fields'}</span>
         </div>
         <div className="h-1.5 w-40 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progressPct}%` }} /></div>
         <div className="flex-1" />
-        <Button disabled={!consent} icon={<ArrowRight className="size-4" />} onClick={nextField}>{activeId ? 'Next field' : 'Start'}</Button>
-        <Button variant="primary" disabled={!consent || doneCount < required.length} icon={<PenLine className="size-4" />} onClick={() => setFinishOpen(true)}>Finish</Button>
+        {shown.length > 0 && <Button disabled={!consent} icon={<ArrowRight className="size-4" />} onClick={nextField}>{activeId ? 'Next field' : 'Start'}</Button>}
+        <Button variant="primary" disabled={!consent || doneCount < required.length} icon={<PenLine className="size-4" />} onClick={finish}>{actionWord}</Button>
       </div>
 
       <div className={cx('rounded-[var(--radius-card)] bg-sunken', !consent && 'pointer-events-none opacity-60')}>
         <PdfPagesView data={pdf}
           overlay={(g) => <>
-            {env.fields.filter((f) => f.page === g.index && f.recipientId !== me.id && f.value).map((f) => <FieldValueView key={f.id} field={f} geom={g} />)}
-            {myFields.filter((f) => f.page === g.index).map((f) => (
-              <FieldFill key={f.id} field={f} geom={g} value={values[f.id]} color={me.color} active={activeId === f.id}
+            {env.fields.filter((f) => f.page === g.index && f.recipientId !== me.id && eff[f.id] && isVisible(f, allFields, eff)).map((f) => <FieldValueView key={f.id} field={{ ...f, value: eff[f.id] }} geom={g} />)}
+            {shown.filter((f) => f.page === g.index).map((f) => (
+              <FieldFill key={f.id} field={f} geom={g} value={eff[f.id]} color={me.color} active={activeId === f.id}
                 onFocus={() => setActiveId(f.id)}
                 onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))}
                 onSign={() => { setActiveId(f.id); if (values[f.id]) setSigFor(f); else sign(f) }} />
@@ -224,8 +273,13 @@ export default function SignPackagePage({ path }: { path?: string }) {
           setSigFor(null)
         }} />
 
-      <Modal open={finishOpen} onClose={() => setFinishOpen(false)} title="Send your signature back" width={500}>
-        <p className="mb-4 text-sm text-muted">Your filled fields are packed into a small reply file for {env.senderName}.</p>
+      <Modal open={finishOpen && !!host} onClose={() => setFinishOpen(false)} title={`${actionWord} in person`} width={460}
+        footer={<><Button variant="ghost" onClick={() => setFinishOpen(false)}>Cancel</Button><Button variant="primary" loading={!!busy} onClick={() => submit('sign', false)}>{actionWord} as {me.name}</Button></>}>
+        <p className="text-sm text-muted">{me.name}’s response is recorded on this computer with the identity confirmation, then the envelope moves on.</p>
+      </Modal>
+
+      <Modal open={finishOpen && !host} onClose={() => setFinishOpen(false)} title={`${doneLabel(me) === 'Signed' ? 'Send your signature back' : 'Send your response back'}`} width={500}>
+        <p className="mb-4 text-sm text-muted">Your response is packed into a small reply file for {env.senderName}.</p>
         <div className="flex flex-col gap-2">
           <button disabled={!hasMail || !!busy} onClick={() => submit('sign', true)}
             className="flex items-center gap-3 rounded-xl border border-line p-4 text-left hover:border-accent disabled:opacity-50 disabled:hover:border-line">
@@ -250,8 +304,10 @@ export default function SignPackagePage({ path }: { path?: string }) {
       <Modal open={declineOpen} onClose={() => setDeclineOpen(false)} title="Decline to sign"
         footer={<>
           <Button variant="ghost" onClick={() => setDeclineOpen(false)}>Cancel</Button>
-          <Button onClick={() => submit('decline', false)} loading={busy === 'save'}>Save reply file</Button>
-          <Button variant="danger" disabled={!hasMail} loading={busy === 'send'} onClick={() => submit('decline', true)}>Decline and email</Button>
+          {host ? <Button variant="danger" loading={!!busy} onClick={() => submit('decline', false)}>Record decline</Button> : <>
+            <Button onClick={() => submit('decline', false)} loading={busy === 'save'}>Save reply file</Button>
+            <Button variant="danger" disabled={!hasMail} loading={busy === 'send'} onClick={() => submit('decline', true)}>Decline and email</Button>
+          </>}
         </>}>
         <p className="mb-3 text-sm text-muted">{env.senderName} will be told you declined. The envelope will stop for everyone.</p>
         <FormField label="Reason">

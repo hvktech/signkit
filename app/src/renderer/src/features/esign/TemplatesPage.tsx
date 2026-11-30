@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { LayoutTemplate, Plus, Trash2, ArrowRight } from 'lucide-react'
+import { LayoutTemplate, Plus, Trash2, ArrowRight, Users } from 'lucide-react'
 import type { Envelope } from '@shared/types'
 import { Button, Card, Empty, Modal, PageHeader, toast } from '@/components/ui'
 import { useNav } from '@/lib/nav'
@@ -16,7 +16,10 @@ export default function TemplatesPage() {
   return (
     <div className="mx-auto max-w-[1180px]">
       <PageHeader title="Templates" subtitle="Reuse documents you send often, with fields already placed."
-        actions={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New envelope</Button>} />
+        actions={<>
+          <Button icon={<Users className="size-4" />} onClick={() => go({ name: 'bulk-send' })}>Bulk send</Button>
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New envelope</Button>
+        </>} />
       {list && !list.length ? (
         <Empty icon={<LayoutTemplate className="size-8" />} title="No templates yet"
           text="While preparing an envelope, choose “Save as template” on the last step." />
@@ -34,6 +37,7 @@ export default function TemplatesPage() {
               </div>
               <div className="mt-4 flex gap-2 pt-1">
                 <Button variant="primary" size="sm" className="flex-1" onClick={() => go({ name: 'envelope-new', templateId: t.id })}>Use <ArrowRight className="size-4" /></Button>
+                <Button size="sm" icon={<Users className="size-4" />} onClick={() => go({ name: 'bulk-send', templateId: t.id })}>Bulk send</Button>
                 <Button variant="ghost" size="sm" onClick={() => setDel(t)} aria-label="Delete template"><Trash2 className="size-4" /></Button>
               </div>
             </Card>

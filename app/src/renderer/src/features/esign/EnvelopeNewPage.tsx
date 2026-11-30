@@ -1,7 +1,8 @@
 // 3-step envelope wizard: document & recipients → place fields → review & send.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ArrowRight, FileText, Wand2, Send, Save, LayoutTemplate, Check, Mail, RefreshCw, Info } from 'lucide-react'
-import type { Envelope, Field, FieldType, MailAccount } from '@shared/types'
+import type { Envelope, Field, FieldType, FieldValidation, MailAccount, ValidationKind } from '@shared/types'
+import { needsFields, roleLabel } from '@shared/esign-logic'
 import { Badge, Button, Card, DropZone, Field as FormField, Input, Modal, PageHeader, Select, cx, toast } from '@/components/ui'
 import { useNav } from '@/lib/nav'
 import { stripExt, formatBytes, type PdfDoc } from '@/lib/pdf'
@@ -11,7 +12,7 @@ import RecipientEditor from './RecipientEditor'
 import { detectFields } from './detect'
 import { FIELD_META, blankEnvelope, invoke, newField, toU8 } from './lib'
 
-const TYPES: FieldType[] = ['signature', 'initials', 'name', 'email', 'date', 'text', 'checkbox', 'dropdown']
+const TYPES: FieldType[] = ['signature', 'initials', 'name', 'email', 'date', 'text', 'number', 'checkbox', 'radio', 'dropdown', 'formula', 'attachment']
 const STEPS = ['Document & recipients', 'Place fields', 'Review & send']
 
 /** Set by EnvelopeDetailPage before navigating here to continue editing a draft. */
@@ -80,12 +81,13 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
     if (!actors.length) return 'Add at least one person who needs to sign'
     for (const r of env.recipients) {
       if (!r.name.trim()) return 'Every recipient needs a name'
-      if (!emailOk(r.email)) return `Check the email for ${r.name || 'a recipient'}`
+      if (r.role === 'in-person' ? r.email.trim() !== '' && !emailOk(r.email) : !emailOk(r.email)) return `Check the email for ${r.name || 'a recipient'}`
     }
     return ''
   }, [pdf, env, actors.length])
   const step2Error = useMemo(() => {
-    for (const r of actors) if (!env.fields.some((f) => f.recipientId === r.id)) return `Add at least one field for ${r.name}`
+    for (const r of actors) if (needsFields(r.role) && !env.fields.some((f) => f.recipientId === r.id)) return `Add at least one field for ${r.name}`
+    for (const f of env.fields) if (f.type === 'formula' && !f.formula?.trim()) return `Enter a formula for "${f.label || 'Formula'}"`
     return ''
   }, [env.fields, actors])
 
@@ -254,18 +256,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
                   <FormField label="Label" hint="Shown to the signer as a hint.">
                     <Input value={selField.label ?? ''} onChange={(e) => setFields((fs) => fs.map((x) => (x.id === selField.id ? { ...x, label: e.target.value || undefined } : x)))} placeholder={FIELD_META[selField.type].label} />
                   </FormField>
-                  {selField.type === 'dropdown' && (
-                    <FormField label="Options" hint="One per line">
-                      <textarea className="min-h-24 rounded-lg border border-line bg-panel p-2 text-sm focus:border-accent focus:outline-none"
-                        value={(selField.options ?? []).join('\n')}
-                        onChange={(e) => setFields((fs) => fs.map((x) => (x.id === selField.id ? { ...x, options: e.target.value.split('\n') } : x)))} />
-                    </FormField>
-                  )}
-                  {selField.type === 'text' && (
-                    <FormField label="Prefilled value" hint="Optional. The signer can change it.">
-                      <Input value={selField.value ?? ''} onChange={(e) => setFields((fs) => fs.map((x) => (x.id === selField.id ? { ...x, value: e.target.value || undefined } : x)))} />
-                    </FormField>
-                  )}
+                  <FieldProps field={selField} fields={env.fields} onPatch={(p) => setFields((fs) => fs.map((x) => (x.id === selField.id ? { ...x, ...p } : x)))} />
                   <label className="flex items-center gap-2 text-[13px]">
                     <input type="checkbox" className="accent-[var(--color-accent)]" checked={selField.required}
                       onChange={(e) => setFields((fs) => fs.map((x) => (x.id === selField.id ? { ...x, required: e.target.checked } : x)))} />
@@ -311,7 +302,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
                 <Input type="date" value={env.expiresAt?.slice(0, 10) ?? ''} min={new Date().toISOString().slice(0, 10)}
                   onChange={(e) => set({ expiresAt: e.target.value ? new Date(e.target.value + 'T23:59:59').toISOString() : undefined })} />
               </FormField>
-              <FormField label="Remind every" hint="Suggested follow-up; send with Remind.">
+              <FormField label="Remind every" hint="Emails pending signers automatically.">
                 <Select value={String(env.reminderDays ?? 0)} onChange={(v) => set({ reminderDays: Number(v) || undefined })}
                   options={[{ value: '0', label: 'Never' }, { value: '1', label: 'Every day' }, { value: '2', label: 'Every 2 days' }, { value: '3', label: 'Every 3 days' }, { value: '7', label: 'Every week' }]} />
               </FormField>
@@ -346,7 +337,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
                     <div className="truncate font-medium">{r.name}</div>
                     <div className="truncate text-xs text-muted">{r.email}</div>
                   </div>
-                  <Badge>{r.role === 'cc' ? 'Copy' : r.role === 'approver' ? 'Approver' : 'Signer'}</Badge>
+                  <Badge>{roleLabel(r.role)}</Badge>
                 </div>
               ))}
             </div>
@@ -377,5 +368,75 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
         </FormField>
       </Modal>
     </div>
+  )
+}
+
+const TA = 'min-h-20 rounded-lg border border-line bg-panel p-2 text-sm focus:border-accent focus:outline-none'
+const numOrUndef = (v: string): number | undefined => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v))
+
+/** Type-specific properties: options, prefill, formula, validation and conditional visibility. */
+function FieldProps({ field, fields, onPatch }: { field: Field; fields: Field[]; onPatch: (p: Partial<Field>) => void }) {
+  const v: FieldValidation = field.validation ?? { kind: 'none' }
+  const setV = (p: Partial<FieldValidation>): void => onPatch({ validation: { ...v, ...p } })
+  const triggers = fields.filter((f) => f.id !== field.id && (f.type === 'checkbox' || f.type === 'dropdown' || f.type === 'radio'))
+  const trig = triggers.find((f) => f.id === field.showIf?.fieldId)
+  const textual = field.type === 'text' || field.type === 'name' || field.type === 'email' || field.type === 'number'
+  return (
+    <>
+      {(field.type === 'dropdown' || field.type === 'radio') && (
+        <FormField label="Options" hint="One per line">
+          <textarea className={TA} value={(field.options ?? []).join('\n')} onChange={(e) => onPatch({ options: e.target.value.split('\n') })} />
+        </FormField>
+      )}
+      {(field.type === 'text' || field.type === 'number') && (
+        <FormField label="Prefilled value" hint="Optional. The signer can change it.">
+          <Input value={field.value ?? ''} onChange={(e) => onPatch({ value: e.target.value || undefined })} />
+        </FormField>
+      )}
+      {field.type === 'formula' && (
+        <FormField label="Formula" hint="Use field labels in braces, e.g. {Qty} * {Price}. + - * / ( ) supported.">
+          <Input value={field.formula ?? ''} onChange={(e) => onPatch({ formula: e.target.value })} placeholder="{Qty} * {Price}" className="font-mono text-[13px]" />
+        </FormField>
+      )}
+      {textual && (
+        <FormField label="Validation">
+          <Select value={v.kind} onChange={(k) => setV({ kind: k as ValidationKind })}
+            options={[{ value: 'none', label: 'None' }, { value: 'email', label: 'Email' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }, { value: 'regex', label: 'Pattern (regex)' }]} />
+        </FormField>
+      )}
+      {textual && v.kind === 'regex' && (
+        <FormField label="Pattern"><Input value={v.pattern ?? ''} onChange={(e) => setV({ pattern: e.target.value })} placeholder="[A-Z]{2}\d{4}" className="font-mono text-[13px]" /></FormField>
+      )}
+      {(field.type === 'number' || (textual && v.kind === 'number')) && (
+        <div className="grid grid-cols-2 gap-2">
+          <FormField label="Min"><Input type="number" value={v.min ?? ''} onChange={(e) => setV({ min: numOrUndef(e.target.value) })} /></FormField>
+          <FormField label="Max"><Input type="number" value={v.max ?? ''} onChange={(e) => setV({ max: numOrUndef(e.target.value) })} /></FormField>
+        </div>
+      )}
+      {textual && field.type !== 'number' && (
+        <div className="grid grid-cols-2 gap-2">
+          <FormField label="Min length"><Input type="number" min={0} value={v.minLength ?? ''} onChange={(e) => setV({ minLength: numOrUndef(e.target.value) })} /></FormField>
+          <FormField label="Max length"><Input type="number" min={0} value={v.maxLength ?? ''} onChange={(e) => setV({ maxLength: numOrUndef(e.target.value) })} /></FormField>
+        </div>
+      )}
+      {textual && v.kind !== 'none' && (
+        <FormField label="Error message" hint="Optional"><Input value={v.message ?? ''} onChange={(e) => setV({ message: e.target.value || undefined })} /></FormField>
+      )}
+      {triggers.length > 0 && (
+        <FormField label="Show only when" hint="Hidden fields are skipped and not required.">
+          <Select value={field.showIf?.fieldId ?? ''} onChange={(id) => {
+            const t = triggers.find((f) => f.id === id)
+            onPatch({ showIf: t ? { fieldId: t.id, equals: t.type === 'checkbox' ? 'true' : (t.options?.[0] ?? '') } : undefined })
+          }} options={[{ value: '', label: 'Always shown' }, ...triggers.map((t) => ({ value: t.id, label: `${t.label || FIELD_META[t.type].label} (p${t.page + 1})` }))]} />
+        </FormField>
+      )}
+      {trig && field.showIf && (
+        <FormField label="Equals">
+          {trig.type === 'checkbox'
+            ? <Select value={field.showIf.equals} onChange={(e) => onPatch({ showIf: { ...field.showIf!, equals: e } })} options={[{ value: 'true', label: 'Checked' }, { value: 'false', label: 'Unchecked' }]} />
+            : <Select value={field.showIf.equals} onChange={(e) => onPatch({ showIf: { ...field.showIf!, equals: e } })} options={(trig.options ?? []).filter(Boolean).map((o) => ({ value: o, label: o }))} />}
+        </FormField>
+      )}
+    </>
   )
 }

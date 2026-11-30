@@ -45,9 +45,9 @@ export default function SelfSignPage() {
     if (!filled.length) return toast.error('Add at least one field first')
     setBusy(true)
     try {
-      const out = toU8(await invoke('selfSign', file.data, filled))
+      const out = toU8(await invoke('selfSign', file.data, filled, file.name))
       const p = await window.api.invoke<string | null>('fs:save', { name: `${stripExt(file.name)} (signed).pdf`, data: out })
-      if (p) { setSavedPath(p); toast.ok('Signed PDF saved') }
+      if (p) { setSavedPath(p); toast.ok('Signed PDF saved. A copy is kept in History.') }
     } catch (e) { toast.error(e) } finally { setBusy(false) }
   }
 

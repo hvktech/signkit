@@ -1,8 +1,9 @@
 // Field placement (FieldBox, FieldPalette) and field filling (FieldFill, FieldValueView).
 import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { PenLine, Type, CalendarDays, CheckSquare, ChevronDown, AtSign, User, Signature, Check, Trash2 } from 'lucide-react'
+import { PenLine, Type, CalendarDays, CheckSquare, ChevronDown, AtSign, User, Signature, Check, Trash2, CircleDot, Hash, Sigma, Paperclip } from 'lucide-react'
+import { attachmentName } from '@shared/esign-logic'
 import type { Field, FieldType, Recipient } from '@shared/types'
-import { cx } from '@/components/ui'
+import { cx, toast } from '@/components/ui'
 import { FIELD_META } from './lib'
 import { toScreen, type PageGeom } from './PdfPagesView'
 
@@ -14,7 +15,11 @@ export const FIELD_ICON: Record<FieldType, ReactNode> = {
   date: <CalendarDays className="size-4" />,
   text: <Type className="size-4" />,
   checkbox: <CheckSquare className="size-4" />,
-  dropdown: <ChevronDown className="size-4" />
+  dropdown: <ChevronDown className="size-4" />,
+  radio: <CircleDot className="size-4" />,
+  number: <Hash className="size-4" />,
+  formula: <Sigma className="size-4" />,
+  attachment: <Paperclip className="size-4" />
 }
 
 export const FIELD_MIME = 'application/x-signkit-field'
@@ -167,6 +172,10 @@ export function ValueContent({ field, value, geom }: { field: Field; value: stri
   if (field.type === 'signature' || field.type === 'initials')
     return <img src={value} alt="" className="h-full w-full object-contain" draggable={false} />
   if (field.type === 'checkbox') return value === 'true' ? <Check className="h-full w-full text-[#1a1b24]" strokeWidth={3} /> : null
+  if (field.type === 'radio') return <RadioList field={field} value={value} geom={geom} />
+  if (field.type === 'attachment') {
+    return <span className="flex items-center gap-1 truncate px-[2px] text-[#3340b0]" style={{ fontSize: Math.min(10, field.height * 0.7) * geom.scale }}><Paperclip className="size-3 shrink-0" />{attachmentName(value)}</span>
+  }
   return (
     <span className="truncate px-[2px] text-[#14141e]" style={{ fontSize: Math.min(12, field.height * 0.7) * geom.scale, fontFamily: 'Helvetica, Arial, sans-serif' }}>
       {value}
@@ -212,6 +221,35 @@ export function FieldFill({ field, geom, value, color, active, onChange, onSign,
       </button>
     )
   }
+  if (field.type === 'radio') {
+    return (
+      <div {...common} role="radiogroup" aria-label={field.label || 'Choose one'} tabIndex={-1} className={cx(base, 'items-stretch bg-white/70')} style={{ ...style, background: 'rgba(255,255,255,.7)', borderColor: filled ? hexA(color, 0.35) : color }}>
+        <RadioList field={field} value={value} geom={geom} onPick={onChange} />
+      </div>
+    )
+  }
+  if (field.type === 'formula') {
+    return (
+      <div {...common} className={cx(base, 'px-[2px] text-[#14141e]')} style={{ ...style, borderStyle: 'dotted', borderColor: color, background: hexA(color, 0.06), fontSize, fontFamily: 'Helvetica, Arial, sans-serif' }} title={`= ${field.formula ?? ''}`} aria-label={`${field.label || 'Calculated'}: ${value ?? ''}`}>
+        {value || <span className="opacity-40">=</span>}
+      </div>
+    )
+  }
+  if (field.type === 'attachment') {
+    return (
+      <label {...common} tabIndex={0} className={cx(base, 'cursor-pointer gap-1 px-1.5 text-[11px] font-semibold')} style={{ ...style, color, borderColor: filled ? hexA(color, 0.35) : color, background: filled ? 'rgba(255,255,255,.7)' : style.background }}>
+        <Paperclip className="size-3.5 shrink-0" />
+        <span className="truncate">{filled ? attachmentName(value) : field.label || 'Attach file'}</span>
+        <input type="file" className="hidden" onChange={async (e) => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          if (file.size > 10 * 1024 * 1024) { toast.error('Files up to 10 MB can be attached.'); return }
+          const b64 = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] ?? ''); r.readAsDataURL(file) })
+          onChange(`data:${file.type || 'application/octet-stream'};name=${encodeURIComponent(file.name)};base64,${b64}`)
+        }} />
+      </label>
+    )
+  }
   if (field.type === 'checkbox') {
     return (
       <button {...common} className={cx(base, 'justify-center bg-white')} style={{ ...style, background: '#fff', borderColor: color, borderStyle: 'solid' }} onClick={() => onChange(filled ? 'false' : 'true')} role="checkbox" aria-checked={filled} aria-label={field.label || 'Checkbox'}>
@@ -239,10 +277,32 @@ export function FieldFill({ field, geom, value, color, active, onChange, onSign,
       style={{ ...style, fontSize, fontFamily: 'Helvetica, Arial, sans-serif' }}
       aria-label={field.label || FIELD_META[field.type].label}
       type={field.type === 'email' ? 'email' : 'text'}
+      inputMode={field.type === 'number' ? 'decimal' : undefined}
     />
   )
 }
 
 export function RecipientDot({ r, size = 10 }: { r: Pick<Recipient, 'color'>; size?: number }) {
   return <span className="inline-block shrink-0 rounded-full" style={{ width: size, height: size, background: r.color }} />
+}
+
+/** Vertical list of radio options laid out inside the field box. */
+export function RadioList({ field, value, geom, onPick }: { field: Field; value?: string; geom: PageGeom; onPick?: (v: string) => void }) {
+  const opts = field.options ?? []
+  const rowH = (field.height / Math.max(1, opts.length)) * geom.scale
+  const size = Math.min(10 * geom.scale, rowH * 0.7)
+  return (
+    <div className="flex h-full w-full flex-col">
+      {opts.map((o) => (
+        <button key={o} type="button" disabled={!onPick} onClick={() => onPick?.(o)} role="radio" aria-checked={value === o}
+          className="flex min-h-0 flex-1 items-center gap-1 px-[2px] text-left text-[#14141e] disabled:cursor-default"
+          style={{ fontSize: size, fontFamily: 'Helvetica, Arial, sans-serif' }}>
+          <span className="grid shrink-0 place-items-center rounded-full border border-[#1a1b24]" style={{ width: size, height: size }}>
+            {value === o && <span className="rounded-full bg-[#1a1b24]" style={{ width: size * 0.55, height: size * 0.55 }} />}
+          </span>
+          <span className="truncate">{o}</span>
+        </button>
+      ))}
+    </div>
+  )
 }

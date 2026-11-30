@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Bell, Ban, Download, ShieldCheck, Send, Pencil, Trash2, CheckCircle2, Clock, XCircle, Circle, Link2, Link2Off, Eye } from 'lucide-react'
+import { ArrowLeft, Bell, Ban, Download, ShieldCheck, Send, Pencil, Trash2, CheckCircle2, Clock, XCircle, Circle, Link2, Link2Off, Eye, RotateCw, UserCog, MonitorSmartphone, UserCheck } from 'lucide-react'
+import { doneLabel, effectiveValues, isVisible, roleLabel } from '@shared/esign-logic'
 import type { AuditEvent, Envelope, Recipient, SignatureVerification } from '@shared/types'
-import { Badge, Button, Card, Field as FormField, Input, Modal, PageHeader, cx, toast } from '@/components/ui'
+import { Badge, Button, Card, Field as FormField, Input, Modal, PageHeader, Select, cx, toast } from '@/components/ui'
 import { useNav } from '@/lib/nav'
 import PdfPagesView from './PdfPagesView'
 import { FieldValueView, RecipientDot } from './Fields'
@@ -27,6 +28,7 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
   const [reason, setReason] = useState('')
   const [verify, setVerify] = useState<SignatureVerification | null>(null)
   const [tab, setTab] = useState<'doc' | 'audit'>('doc')
+  const [correct, setCorrect] = useState<{ recipients: { id: string; name: string; email: string; locked: boolean; role: Recipient['role'] }[]; expires: string; reminderDays: number } | null>(null)
 
   const load = async (): Promise<void> => {
     try {
@@ -45,6 +47,15 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
   if (!d) return <div className="p-10 text-center text-sm text-muted">Loading…</div>
   const env = d.envelope
   const recips = [...env.recipients].sort((a, b) => a.order - b.order)
+  const open = env.recipients.filter((r) => r.role !== 'cc' && r.status !== 'signed' && r.status !== 'declined')
+  const group = open.length ? Math.min(...open.map((r) => r.order)) : -1
+  const isTurn = (r: Recipient): boolean => env.status === 'sent' && r.order === group && r.status !== 'signed' && r.status !== 'declined' && r.role !== 'cc'
+  const eff = effectiveValues(env.fields, {})
+  const openCorrect = (): void => setCorrect({
+    recipients: recips.map((r) => ({ id: r.id, name: r.name, email: r.email, role: r.role, locked: r.status === 'signed' || r.status === 'declined' })),
+    expires: env.expiresAt?.slice(0, 10) ?? '',
+    reminderDays: env.reminderDays ?? 0
+  })
 
   return (
     <div className="mx-auto max-w-[1180px]">
@@ -59,7 +70,9 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
           </>}
           {env.status === 'sent' && <>
             <Button icon={<Ban className="size-4" />} onClick={() => setVoidOpen(true)}>Void</Button>
-            <Button icon={<Bell className="size-4" />} loading={busy === 'remind'} onClick={() => act('remind', () => invoke('remind', id), 'Reminder sent')}>Remind</Button>
+            <Button icon={<UserCog className="size-4" />} onClick={openCorrect}>Correct</Button>
+            <Button icon={<RotateCw className="size-4" />} loading={busy === 'resend'} onClick={() => act('resend', async () => { const n = await invoke<number>('resend', id); toast.ok(`Resent to ${n} recipient${n === 1 ? '' : 's'}`) })}>Resend</Button>
+            <Button icon={<Bell className="size-4" />} loading={busy === 'remind'} onClick={() => act('remind', async () => { const n = await invoke<number>('remind', id); if (n) toast.ok(`Reminder sent to ${n}`); else toast.info('Nobody to remind by email right now') })}>Remind now</Button>
           </>}
           {d.hasFinal && <>
             <Button icon={<ShieldCheck className="size-4" />} loading={busy === 'verify'} onClick={() => act('verify', async () => setVerify(await invoke<SignatureVerification>('verify', pdf)))}>Verify</Button>
@@ -87,10 +100,23 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
                     <div className="truncate text-xs text-muted">{r.email}</div>
                     <div className="mt-1 text-xs">
                       <span className={cx(r.status === 'signed' ? 'text-ok' : r.status === 'declined' ? 'text-danger' : 'text-muted')}>
-                        {r.role === 'cc' ? 'Receives a copy' : STATUS_LABEL[r.status]}
+                        {r.role === 'cc' ? 'Receives a copy' : r.status === 'signed' ? doneLabel(r) : r.role === 'in-person' && r.status === 'sent' ? 'Ready to sign here' : STATUS_LABEL[r.status]}
                       </span>
+                      {r.role !== 'cc' && r.role !== 'signer' && <span className="text-faint"> · {roleLabel(r.role)}</span>}
                       {r.signedAt && <span className="text-faint"> · {fmtDate(r.signedAt)}</span>}
                     </div>
+                    {r.verification && (
+                      <div className="mt-1 flex items-start gap-1 text-[11px] leading-4 text-muted" title={r.verification.typedName ? `Typed name: ${r.verification.typedName}` : undefined}>
+                        <UserCheck className="mt-px size-3 shrink-0 text-ok" />{r.verification.methods.join(' · ')}
+                      </div>
+                    )}
+                    {isTurn(r) && r.role === 'in-person' && (
+                      <Button size="sm" variant="primary" className="mt-2" icon={<MonitorSmartphone className="size-4" />} onClick={() => go({ name: 'host-sign', id, recipientId: r.id })}>Start in-person signing</Button>
+                    )}
+                    {isTurn(r) && r.role !== 'in-person' && (r.status === 'sent' || r.status === 'viewed') && (
+                      <button className="mt-1 text-xs text-accent hover:underline disabled:opacity-50" disabled={!!busy}
+                        onClick={() => act('resend', async () => { await invoke('resend', id, r.id) }, `Resent to ${r.name}`)}>Resend to {r.name.split(/\s+/)[0]}</button>
+                    )}
                     {r.declineReason && <div className="mt-1 rounded-md bg-danger/8 px-2 py-1 text-xs text-danger">“{r.declineReason}”</div>}
                   </div>
                 </li>
@@ -109,6 +135,8 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
               <dt className="text-muted">Envelope</dt><dd className="truncate font-mono text-xs leading-5">{env.id}</dd>
               <dt className="text-muted">From</dt><dd className="truncate">{env.senderName} · {env.senderEmail}</dd>
               {env.expiresAt && <><dt className="text-muted">Expires</dt><dd>{fmtDate(env.expiresAt)}</dd></>}
+              {env.reminderDays ? <><dt className="text-muted">Reminders</dt><dd>Every {env.reminderDays} day{env.reminderDays > 1 ? 's' : ''}{env.lastReminderAt ? ` · last ${fmtDate(env.lastReminderAt)}` : ''}</dd></> : null}
+              {env.voidReason && <><dt className="text-muted">Void reason</dt><dd>{env.voidReason}</dd></>}
               <dt className="text-muted">SHA-256</dt><dd className="break-all font-mono text-[11px] leading-4 text-muted">{env.currentHash || env.originalHash}</dd>
             </dl>
           </Card>
@@ -126,7 +154,7 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
           {tab === 'doc' && pdf && (
             <div className="rounded-[var(--radius-card)] bg-sunken">
               <PdfPagesView data={pdf} maxWidth={760}
-                overlay={d.hasFinal ? undefined : (g) => env.fields.filter((f) => f.page === g.index && f.value).map((f) => <FieldValueView key={f.id} field={f} geom={g} />)} />
+                overlay={d.hasFinal ? undefined : (g) => env.fields.filter((f) => f.page === g.index && eff[f.id] && isVisible(f, env.fields, eff)).map((f) => <FieldValueView key={f.id} field={{ ...f, value: eff[f.id] }} geom={g} />)} />
             </div>
           )}
           {tab === 'audit' && (
@@ -160,8 +188,42 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
       <Modal open={voidOpen} onClose={() => setVoidOpen(false)} title="Void envelope"
         footer={<><Button variant="ghost" onClick={() => setVoidOpen(false)}>Cancel</Button>
           <Button variant="danger" loading={busy === 'void'} onClick={() => act('void', async () => { await invoke('void', id, reason); setVoidOpen(false) }, 'Envelope voided')}>Void envelope</Button></>}>
-        <p className="mb-3 text-sm text-muted">Recipients who already received it will be told no action is needed. This can’t be undone.</p>
-        <FormField label="Reason (optional)"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></FormField>
+        <p className="mb-3 text-sm text-muted">Recipients who already received it are emailed that no action is needed, with your reason. This can’t be undone.</p>
+        <FormField label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></FormField>
+      </Modal>
+      <Modal open={!!correct} onClose={() => setCorrect(null)} title="Correct envelope" width={600}
+        footer={<><Button variant="ghost" onClick={() => setCorrect(null)}>Cancel</Button>
+          <Button variant="primary" loading={busy === 'correct'} onClick={() => correct && act('correct', async () => {
+            await invoke('correct', id, {
+              recipients: correct.recipients.filter((r) => !r.locked).map(({ id: rid, name, email }) => ({ id: rid, name, email })),
+              expiresAt: correct.expires === (env.expiresAt?.slice(0, 10) ?? '') ? undefined : correct.expires ? new Date(correct.expires + 'T23:59:59').toISOString() : null,
+              reminderDays: correct.reminderDays || null
+            })
+            setCorrect(null)
+          }, 'Envelope corrected')}>Save and resend</Button></>}>
+        {correct && (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted">Fix a name or email, or change the expiry. People who are waiting get a fresh copy; anyone who already finished is not affected.</p>
+            <div className="flex flex-col gap-2">
+              {correct.recipients.map((r, i) => (
+                <div key={r.id} className="flex items-center gap-2">
+                  <Input value={r.name} disabled={r.locked} aria-label="Name" onChange={(e) => { const rs = [...correct.recipients]; rs[i] = { ...r, name: e.target.value }; setCorrect({ ...correct, recipients: rs }) }} />
+                  <Input value={r.email} disabled={r.locked} type="email" aria-label="Email" placeholder={r.role === 'in-person' ? 'Email (optional)' : 'email@example.com'} onChange={(e) => { const rs = [...correct.recipients]; rs[i] = { ...r, email: e.target.value }; setCorrect({ ...correct, recipients: rs }) }} />
+                  <span className="w-24 shrink-0 text-xs text-muted">{r.locked ? 'Finished' : roleLabel(r.role)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField label="Expires on" hint="Leave empty for no expiry">
+                <Input type="date" value={correct.expires} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setCorrect({ ...correct, expires: e.target.value })} />
+              </FormField>
+              <FormField label="Remind every">
+                <Select value={String(correct.reminderDays)} onChange={(v) => setCorrect({ ...correct, reminderDays: Number(v) })}
+                  options={[{ value: '0', label: 'Never' }, { value: '1', label: 'Every day' }, { value: '2', label: 'Every 2 days' }, { value: '3', label: 'Every 3 days' }, { value: '7', label: 'Every week' }]} />
+              </FormField>
+            </div>
+          </div>
+        )}
       </Modal>
       <Modal open={!!verify} onClose={() => setVerify(null)} title="Signature check" width={680}>
         {verify && <VerifyResult result={verify} />}

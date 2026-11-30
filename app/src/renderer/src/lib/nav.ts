@@ -12,6 +12,9 @@ export type Route =
   | { name: 'sign-package'; path?: string } // signing a received .signkit package
   | { name: 'templates' }
   | { name: 'verify' }
+  | { name: 'history' }
+  | { name: 'bulk-send'; templateId?: string }
+  | { name: 'host-sign'; id: string; recipientId: string } // in-person signing on this computer
   | { name: 'settings'; tab?: 'profile' | 'mail' | 'certificate' | 'about' }
 
 export const useNav = create<{ route: Route; go: (r: Route) => void }>((set) => ({
