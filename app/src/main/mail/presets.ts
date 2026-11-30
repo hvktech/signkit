@@ -20,6 +20,8 @@ export interface MailPreset {
   username?: string
   /** Label for the password field. */
   passwordLabel?: string
+  /** Sends over the provider's HTTPS API instead of SMTP (only an API key is needed). */
+  api?: 'resend'
   color: string
 }
 
@@ -137,8 +139,8 @@ export const PRESETS: MailPreset[] = [
   {
     key: 'resend', name: 'Resend', category: 'free-relay', color: '#111111',
     smtp: { host: 'smtp.resend.com', port: 465, secure: true },
-    help: 'Free 3,000 emails/month. Username is "resend", password is your API key. Verify your sending domain. Send-only.',
-    helpUrl: 'https://resend.com/api-keys', username: 'resend', passwordLabel: 'API key'
+    help: 'Free 3,000 emails/month. Just paste your API key - no SMTP needed. The email address must be on a domain you verified in Resend (onboarding@resend.dev can only send to your own address). Send-only.',
+    helpUrl: 'https://resend.com/api-keys', username: 'resend', passwordLabel: 'API key', api: 'resend'
   },
   {
     key: 'custom', name: 'Custom / my own mail server', category: 'custom', color: '#6B7280',

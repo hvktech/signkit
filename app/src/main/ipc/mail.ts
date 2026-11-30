@@ -110,8 +110,72 @@ function friendlyError(e: unknown): string {
 }
 
 // ---------- Contract functions ----------
+// ---------- Resend HTTPS API (no SMTP) ----------
+const isResendApi = (acc: MailAccount): boolean => getPreset(acc.provider)?.api === 'resend'
+
+async function resendKey(acc: MailAccount): Promise<string> {
+  const s = await loadSecret(acc.id)
+  if (!s || s.kind !== 'password' || !s.password) throw new Error(`No API key saved for ${acc.email}. Edit the account and paste it again.`)
+  return s.password.trim()
+}
+
+async function resendCall(key: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: { id?: string; name?: string; message?: string } }> {
+  let res: Response
+  try {
+    res = await fetch(`https://api.resend.com${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'User-Agent': 'SignKit' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(30_000)
+    })
+  } catch (e) {
+    throw new Error(`Could not reach Resend. Check your internet connection. (${(e as Error).message})`)
+  }
+  const json = await res.json().catch(() => ({}))
+  return { status: res.status, json }
+}
+
+function resendError(status: number, json: { name?: string; message?: string }): string {
+  const msg = json.message || `HTTP ${status}`
+  if (status === 401 || status === 403) {
+    if (/domain/i.test(msg)) return `Resend rejected the sender: ${msg} Verify your domain at resend.com/domains, or use an address on it.`
+    return `Resend rejected the API key. Copy it again from resend.com/api-keys. (${msg})`
+  }
+  return `Resend: ${msg}`
+}
+
+async function sendViaResend(acc: MailAccount, mail: OutgoingMail): Promise<{ messageId: string }> {
+  const key = await resendKey(acc)
+  const { status, json } = await resendCall(key, 'POST', '/emails', {
+    from: acc.fromName ? `${acc.fromName.replace(/[<>"]/g, '')} <${acc.email}>` : acc.email,
+    to: mail.to,
+    cc: mail.cc?.length ? mail.cc : undefined,
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+    reply_to: mail.replyTo,
+    attachments: mail.attachments?.map((a) => ({ filename: a.filename, content: a.content.toString('base64'), content_type: a.contentType }))
+  })
+  if (status >= 300 || !json.id) throw new Error(resendError(status, json))
+  return { messageId: json.id }
+}
+
+async function testResend(acc: MailAccount): Promise<ProtoResult> {
+  try {
+    const key = await resendKey(acc)
+    if (!/^re_/.test(key)) return { ok: false, error: 'That does not look like a Resend API key (it should start with "re_").' }
+    const { status, json } = await resendCall(key, 'GET', '/domains')
+    // Sending-only keys can't list domains but are valid for sending.
+    if (status < 300 || json.name === 'restricted_api_key') return { ok: true }
+    return { ok: false, error: resendError(status, json) }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message }
+  }
+}
+
 export async function sendMail(accountId: string | undefined, mail: OutgoingMail): Promise<{ messageId: string }> {
   const acc = await resolveAccount(accountId)
+  if (isResendApi(acc)) return sendViaResend(acc, mail)
   const t = await transporter(acc)
   try {
     const info = await t.sendMail({
@@ -181,6 +245,7 @@ interface ProtoResult { ok: boolean; skipped?: boolean; error?: string }
 
 async function testAccount(acc: MailAccount): Promise<{ smtp: ProtoResult; imap: ProtoResult }> {
   const result: { smtp: ProtoResult; imap: ProtoResult } = { smtp: { ok: false }, imap: { ok: false, skipped: true } }
+  if (isResendApi(acc)) return { ...result, smtp: await testResend(acc) }
   try {
     const t = await transporter(acc)
     try { await t.verify(); result.smtp = { ok: true } } finally { t.close() }

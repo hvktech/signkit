@@ -18,6 +18,7 @@ interface Preset {
   helpUrl?: string
   supportsOAuth?: 'google' | 'microsoft'
   username?: string
+  api?: 'resend'
   passwordLabel?: string
   color: string
 }
@@ -388,10 +389,12 @@ function AddAccountModal({
                 onChange={(e) => set({ email: e.target.value, ...(usernameTouched ? {} : { username: e.target.value }) })}
               />
             </Field>
-            <Field label="Username" hint={preset.username ? `Must be "${preset.username}"` : 'Usually your email address'}>
-              <Input value={form.username} onChange={(e) => { setUsernameTouched(true); set({ username: e.target.value }) }} />
-            </Field>
-            <Field label={preset.passwordLabel ?? 'Password'} hint={editing ? 'Leave blank to keep the saved one' : undefined}>
+            {!preset.api && (
+              <Field label="Username" hint={preset.username ? `Must be "${preset.username}"` : 'Usually your email address'}>
+                <Input value={form.username} onChange={(e) => { setUsernameTouched(true); set({ username: e.target.value }) }} />
+              </Field>
+            )}
+            <Field label={preset.passwordLabel ?? 'Password'} hint={editing ? 'Leave blank to keep the saved one' : preset.api ? 'Starts with re_' : undefined}>
               <div className="relative">
                 <Input
                   type={showPw ? 'text' : 'password'} value={form.password} className="pr-9"
@@ -407,7 +410,7 @@ function AddAccountModal({
             </Field>
           </div>
 
-          <div className="rounded-lg border border-line">
+          {!preset.api && <div className="rounded-lg border border-line">
             <button
               type="button" onClick={() => setShowServer((s) => !s)}
               className="flex w-full items-center justify-between px-3 py-2 text-[13px] font-medium"
@@ -426,7 +429,7 @@ function AddAccountModal({
                 {form.imapOn && <ServerRow label="Incoming (IMAP)" value={form.imap} onChange={(imap) => set({ imap })} />}
               </div>
             )}
-          </div>
+          </div>}
 
           {test && (
             <div className="flex flex-col gap-1 rounded-lg bg-sunken px-3 py-2">
