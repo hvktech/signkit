@@ -11,6 +11,8 @@ import { buildPackage, parsePackage } from '../esign/package'
 import { certificatePdf, sealEnvelope, selfSign, stampOnly } from '../esign/seal'
 import { verifyPdf } from '../esign/verify'
 import { certInfo, exportPublicPem, generateCert, importCert } from '../esign/cert'
+import * as relay from '../esign/relay'
+import type { MailAccount } from '@shared/types'
 
 type Manifest = SignPackageManifest & { audit?: AuditEvent[] }
 
@@ -67,33 +69,195 @@ function packageEnvelope(env: Envelope, forId: string): Envelope {
 
 const verbOf = (r: Recipient): string => (r.role === 'approver' ? 'approve' : r.role === 'viewer' ? 'review' : 'sign')
 
+const PLACEHOLDER_NAME = 'SignKit user'
+
+async function mailAccount(id?: string): Promise<MailAccount | null> {
+  if (!id) return getDefaultAccount()
+  const list = await readJson<MailAccount[]>('mail/accounts.json', [])
+  return list.find((a) => a.id === id) ?? (await getDefaultAccount())
+}
+
+/** Fill in a real sender name/email: envelope → profile → mail account. Fixes "SignKit user ()". */
+async function resolveSender(env: Envelope): Promise<void> {
+  const needName = !env.senderName || env.senderName === PLACEHOLDER_NAME
+  if (!needName && env.senderEmail) return
+  const p = await profile()
+  const acct = await mailAccount(env.mailAccountId).catch(() => null)
+  if (!env.senderEmail) env.senderEmail = p.email || acct?.email || ''
+  if (needName) env.senderName = p.name || acct?.fromName || acct?.email?.split('@')[0] || env.senderEmail || PLACEHOLDER_NAME
+}
+
+function requestMailHtml(o: { heading: string; title: string; hi: string; intro: string; message?: string; extra?: string; button: string; link: string; expiry?: string; code: boolean; senderEmail: string }): string {
+  const p = (t: string, st = ''): string => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#30323d;${st}">${t}</p>`
+  return `<!doctype html><html><head><meta name="color-scheme" content="light"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f7;font-family:-apple-system,'Segoe UI',Inter,Roboto,Arial,sans-serif;color:#1a1b22">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7"><tr><td align="center" style="padding:32px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:#ffffff;border:1px solid #e4e4ea;border-radius:16px;overflow:hidden">
+<tr><td style="background:#4F46E5;padding:28px 32px;color:#ffffff">
+<div style="font-size:13px;letter-spacing:.04em;opacity:.85;margin-bottom:10px">SignKit</div>
+<div style="font-size:21px;line-height:1.35;font-weight:600">${esc(o.heading)}</div>
+</td></tr>
+<tr><td style="padding:28px 32px 8px">
+<div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#8a8d98;margin-bottom:4px">Document</div>
+<div style="font-size:17px;font-weight:600;margin-bottom:20px;color:#1a1b22">${esc(o.title)}</div>
+${p(esc(o.hi))}
+${p(o.intro)}
+${o.extra ? p(o.extra) : ''}
+${o.message ? `<div style="margin:4px 0 20px;padding:14px 16px;border-left:3px solid #4F46E5;background:#f5f5ff;border-radius:6px;font-size:14px;line-height:1.6;color:#30323d;white-space:pre-wrap">${esc(o.message).replace(/\n/g, '<br>')}</div>` : ''}
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td align="center" bgcolor="#4F46E5" style="border-radius:10px">
+<a href="${esc(o.link)}" target="_blank" rel="noopener" style="display:inline-block;padding:15px 34px;font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:10px">${esc(o.button)}</a>
+</td></tr></table>
+${o.expiry ? p(o.expiry, 'font-size:13px;color:#6b6f7a') : ''}
+${o.code ? p('You will need the access code that the sender shares with you separately.', 'font-size:13px;color:#6b6f7a') : ''}
+<p style="margin:0 0 20px;font-size:12px;line-height:1.6;color:#8a8d98">Button not working? Copy this link into your browser:<br><a href="${esc(o.link)}" style="color:#4F46E5;word-break:break-all">${esc(o.link)}</a></p>
+<p style="margin:0 0 24px;font-size:12px;line-height:1.6;color:#8a8d98">This link is personal to you. Please do not forward this email. Questions? Reply to ${esc(o.senderEmail)}.</p>
+</td></tr>
+<tr><td style="padding:16px 32px;border-top:1px solid #eeeef2;background:#fafafc;font-size:12px;color:#8a8d98">&#128274; Secured with end-to-end encryption by SignKit. No account or app needed.</td></tr>
+</table></td></tr></table></body></html>`
+}
+
+/** Get (or create) this recipient's signing link. Reminders and resends reuse an active link. */
+async function linkFor(env: Envelope, r: Recipient, pdf: Buffer, fresh: boolean): Promise<relay.RelaySession> {
+  if (!fresh) {
+    const s = await relay.activeSession(env.id, r)
+    if (s) {
+      try {
+        const st = await relay.sessionStatus(s)
+        if (st.status === 'open') return s
+      } catch { /* fall through and create a new one */ }
+    }
+  }
+  await relay.revokeAll(env.id, r.id)
+  return relay.createSession(env, r, pdf, r.accessCode ? hashAccessCode(r.accessCode) : undefined)
+}
+
 async function sendRequest(env: Envelope, r: Recipient, pdf: Buffer, kind: 'request' | 'reminder' | 'resend' | 'corrected' = 'request'): Promise<void> {
-  const manifest: Manifest = { format: 'signkit-envelope', version: 1, envelope: packageEnvelope(env, r.id), forRecipientId: r.id, replyTo: env.senderEmail }
-  const pkg = await buildPackage(manifest, pdf)
-  const preview = Buffer.from(await stampOnly(pdf, env.fields))
+  await resolveSender(env)
+  const sess = await linkFor(env, r, pdf, kind === 'request' || kind === 'corrected')
+  const cfg = await relay.getSigningSettings()
   const verb = verbOf(r)
   const prefix = kind === 'reminder' ? 'Reminder: ' : kind === 'corrected' ? 'Updated: ' : ''
-  const heading = `${prefix}${env.senderName} asked you to ${verb} "${env.title}"`
-  const lines = [
-    `Hi ${esc(r.name)},`,
-    `${esc(env.senderName)} (${esc(env.senderEmail)}) sent you <b>${esc(env.title)}</b> to ${verb}.`,
-    ...(kind === 'corrected' ? ['The sender corrected some details. Please use this new file and ignore earlier ones.'] : []),
-    ...(env.message ? [`<i>"${esc(env.message).replace(/\n/g, '<br>')}"</i>`] : []),
-    ...(env.expiresAt ? [`Please complete it by <b>${new Date(env.expiresAt).toDateString()}</b>.`] : [])
-  ]
-  const note = `<b>How to ${verb}:</b> open the attached <b>${esc(fileSafe(env.title))}.signkit</b> file in SignKit (free, works offline) to review and ${verb}. A plain PDF copy is attached for reading.${r.accessCode ? '<br>The sender will give you an access code separately.' : ''}`
+  const sender = env.senderName
+  const heading = `${prefix}${sender} sent you a document to ${verb === 'sign' ? 'review and sign' : verb}`
+  const button = verb === 'sign' ? 'Review & sign' : verb === 'approve' ? 'Review & approve' : 'Review document'
+  const due = env.expiresAt ? new Date(env.expiresAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : ''
+  const linkUntil = new Date(sess.expiresAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  const expiry = due ? `Please complete this by ${due}.` : `This link works until ${linkUntil}.`
+  const intro = `${esc(sender)}${env.senderEmail ? ` (<a href="mailto:${esc(env.senderEmail)}" style="color:#4F46E5">${esc(env.senderEmail)}</a>)` : ''} asked you to ${verb} <b>${esc(env.title)}</b>. It opens in your web browser on any computer or phone. Nothing to install.`
+  const extra = kind === 'corrected' ? 'The sender updated some details. Please use this new link; earlier links no longer work.' : kind === 'reminder' ? 'This is a friendly reminder that this document is still waiting for you.' : undefined
+  const attachments: OutgoingMail['attachments'] = []
+  if (cfg.attachPdf) attachments.push({ filename: `${fileSafe(env.title)}.pdf`, content: Buffer.from(await stampOnly(pdf, env.fields)), contentType: 'application/pdf' })
   const mail: OutgoingMail = {
     to: [r.email],
-    subject: subjectOf(env),
-    text: `${prefix}${env.senderName} asked you to ${verb} "${env.title}".\n\n${env.message ? env.message + '\n\n' : ''}Open the attached .signkit file in SignKit to review and ${verb}. A PDF copy is attached for reading.`,
-    html: mailHtml(heading, lines, note),
-    attachments: [
-      { filename: `${fileSafe(env.title)}.signkit`, content: pkg, contentType: 'application/zip' },
-      { filename: `${fileSafe(env.title)}.pdf`, content: preview, contentType: 'application/pdf' }
-    ],
-    replyTo: env.senderEmail
+    subject: `${prefix}${sender} sent you "${env.title}" to ${verb} [SignKit:${env.id}]`,
+    text: [
+      heading, '', `Document: ${env.title}`, '',
+      `Hi ${r.name},`, `${sender}${env.senderEmail ? ` (${env.senderEmail})` : ''} asked you to ${verb} this document. Open the link below in any browser - nothing to install.`,
+      ...(extra ? ['', extra] : []),
+      ...(env.message ? ['', `Message from ${sender}:`, env.message] : []),
+      '', `${button}: ${sess.link}`, '', expiry,
+      ...(r.accessCode ? ['You will need the access code that the sender shares with you separately.'] : []),
+      '', 'This link is personal to you. Please do not forward this email.', '', 'Secured with end-to-end encryption by SignKit.'
+    ].join('\n'),
+    html: requestMailHtml({ heading, title: env.title, hi: `Hi ${r.name},`, intro, message: env.message, extra, button, link: sess.link, expiry, code: !!r.accessCode, senderEmail: env.senderEmail }),
+    attachments: attachments.length ? attachments : undefined,
+    replyTo: env.senderEmail || undefined
   }
   await sendMail(env.mailAccountId, mail)
+}
+
+// ---- Web-link replies ----
+const methodLabel = (m: string): string => ({ 'email-link': 'Email link', 'access-code': 'Access code', 'typed-name': 'Typed full name' } as Record<string, string>)[m] ?? m
+
+/** Validate a decrypted web reply and merge it like a .signkit reply. Returns the updated envelope. */
+async function importWebReply(env: Envelope, sess: relay.RelaySession, reply: relay.ReplyPayload): Promise<Envelope> {
+  if (reply.envelopeId !== env.id) throw new Error('Reply belongs to a different envelope')
+  if (reply.recipientId !== sess.recipientId) throw new Error('Reply recipient does not match the link')
+  if (env.status !== 'sent') throw new Error(`This envelope is already ${env.status}`)
+  const mine = env.recipients.find((r) => r.id === reply.recipientId)
+  if (!mine) throw new Error('Unknown recipient in reply')
+  if (mine.status === 'signed' || mine.status === 'declined') throw new Error(`${mine.name} already responded`)
+  if (reply.pdfSha256 !== env.originalHash) throw new Error('The document the signer viewed does not match the original')
+  const allowed: Record<string, relay.ReplyAction[]> = { signer: ['signed', 'declined'], 'in-person': ['signed', 'declined'], approver: ['approved', 'declined'], viewer: ['viewed', 'declined'], cc: [] }
+  if (!allowed[mine.role]?.includes(reply.action)) throw new Error(`Unexpected action "${reply.action}" for ${mine.role}`)
+  const vals = reply.values && typeof reply.values === 'object' ? reply.values : {}
+  for (const id of Object.keys(vals)) {
+    const f = env.fields.find((x) => x.id === id)
+    if (!f || f.recipientId !== mine.id) throw new Error('Reply contains values for fields that belong to someone else')
+    if (typeof vals[id] !== 'string') throw new Error('Reply contains an invalid value')
+  }
+  const at = Number.isNaN(Date.parse(reply.signedAt)) ? new Date().toISOString() : new Date(reply.signedAt).toISOString()
+  const ua = String(reply.userAgent ?? '').slice(0, 300)
+  const tz = String(reply.timezone ?? '').slice(0, 64)
+  const ctx = ` via web link (${tz || 'unknown timezone'}; ${ua || 'unknown browser'})`
+  const actor = who(mine)
+  if (reply.action === 'declined') {
+    mine.status = 'declined'
+    mine.declineReason = String(reply.declineReason || 'No reason given').slice(0, 2000)
+    mine.signedAt = at
+    await store.appendAudit(env.id, 'declined', actor, `Declined${ctx}: ${mine.declineReason}`, env.originalHash)
+  } else {
+    const typed = String(reply.verification?.typedName ?? '').trim()
+    if (!typed || normName(typed) !== normName(mine.name)) throw new Error(`Reply from ${mine.name}: typed name does not match`)
+    const methods = ['email-link', ...(mine.accessCode ? ['access-code'] : []), 'typed-name']
+    if (mine.accessCode && !reply.verification?.methods?.includes('access-code')) throw new Error(`Reply from ${mine.name} did not pass the access code`)
+    const backup = env.fields.map((f) => f.value)
+    for (const f of env.fields) if (f.recipientId === mine.id && f.type !== 'formula') f.value = vals[f.id] || undefined
+    const errs = Object.values(validateRecipient(env.fields, mine.id, {}))
+    if (errs.length) { env.fields.forEach((f, i) => { f.value = backup[i] }); throw new Error(`Reply from ${mine.name} is incomplete: ${errs[0]}`) }
+    const labels = methods.map(methodLabel)
+    mine.verification = { methods: labels, typedName: typed, at }
+    mine.status = 'signed'
+    mine.signedAt = at
+    await store.appendAudit(env.id, 'verified', actor, `Identity confirmed${ctx}: ${labels.join(', ')}; typed name "${typed}"`)
+    if (reply.action === 'approved') await store.appendAudit(env.id, 'approved', actor, `Agreed to do business electronically (ESIGN/UETA) and approved${ctx}`, env.originalHash)
+    else if (reply.action === 'viewed') await store.appendAudit(env.id, 'viewed', actor, `Reviewed the document and confirmed${ctx}`, env.originalHash)
+    else await store.appendAudit(env.id, 'signed', actor, `Agreed to do business electronically (ESIGN/UETA) and signed${ctx}`, env.originalHash)
+  }
+  await store.appendAudit(env.id, 'imported', 'system', `Response from ${actor} received through the encrypted signing link (${reply.action})`, env.originalHash)
+  await relay.updateSession(env.id, sess.sessionId, { done: true })
+  await store.saveEnvelope(env)
+  return advanceOrComplete(env)
+}
+
+/** Poll the relay for every waiting envelope: record "viewed" once, import submitted replies. */
+let polling = false
+export async function pollRelay(): Promise<{ imported: number; viewed: number; errors: string[] }> {
+  const out = { imported: 0, viewed: 0, errors: [] as string[] }
+  if (polling) return out
+  polling = true
+  try {
+    for (const e of await store.listEnvelopes()) {
+      if (e.status !== 'sent' || e.isTemplate) continue
+      const sessions = (await relay.listSessions(e.id)).filter((s) => !s.revoked && !s.done)
+      for (const s of sessions) {
+        try {
+          const env = await store.getEnvelope(e.id)
+          if (!env || env.status !== 'sent') break
+          const r = env.recipients.find((x) => x.id === s.recipientId)
+          if (!r || r.status === 'signed' || r.status === 'declined') continue
+          const st = await relay.sessionStatus(s)
+          if (st.openedAt && !s.viewedRecorded) {
+            await store.appendAudit(env.id, 'viewed', who(r), `Opened the signing link in a web browser (${st.openedAt})`, env.originalHash)
+            await relay.updateSession(env.id, s.sessionId, { viewedRecorded: true })
+            if (r.status === 'sent' || r.status === 'pending') { r.status = 'viewed'; await store.saveEnvelope(env) }
+            out.viewed++
+          }
+          if (st.status !== 'submitted') continue
+          const reply = await relay.fetchReply(s)
+          if (!reply) continue
+          await importWebReply(env, s, reply)
+          out.imported++
+        } catch (err) {
+          const msg = (err as Error).message
+          if (!/already/.test(msg)) out.errors.push(`${e.title}: ${msg}`)
+        }
+      }
+    }
+  } finally {
+    polling = false
+  }
+  return out
 }
 
 /** Recipients of the current signing-order group who still have to act. */
@@ -122,6 +286,7 @@ async function advanceOrComplete(env: Envelope): Promise<Envelope> {
     await store.appendAudit(env.id, 'declined', who(d), d.declineReason ? `Envelope declined: ${d.declineReason}` : 'Envelope declined')
     await store.saveEnvelope(env)
     await keepCertificate(env, '')
+    await relay.revokeAll(env.id)
     return env
   }
   const open = env.recipients.filter((r) => isActor(r) && r.status !== 'signed')
@@ -137,6 +302,7 @@ async function advanceOrComplete(env: Envelope): Promise<Envelope> {
     await store.appendAudit(env.id, 'sealed', 'system', 'Certificate of Completion added and PAdES signature applied', finalHash)
     await store.saveEnvelope(env)
     await keepCertificate(env, finalHash)
+    await relay.revokeAll(env.id)
     const to = Array.from(new Set([...env.recipients.map((r) => r.email), env.senderEmail].filter(Boolean)))
     try {
       await sendMail(env.mailAccountId, {
@@ -165,7 +331,7 @@ async function advanceOrComplete(env: Envelope): Promise<Envelope> {
     }
     await sendRequest(env, r, pdf)
     r.status = 'sent'
-    await store.appendAudit(env.id, 'sent', senderWho(env), `Sent to ${who(r)} (order ${group})`, env.originalHash)
+    await store.appendAudit(env.id, 'sent', senderWho(env), `Signing link emailed to ${who(r)} (order ${group})`, env.originalHash)
   }
   // CC recipients get the final copy; mark them as informed
   for (const cc of env.recipients.filter((r) => r.role === 'cc' && r.status === 'pending')) cc.status = 'sent'
@@ -206,8 +372,8 @@ async function importReplyData(data: Uint8Array, via: 'file' | 'mail' | 'host'):
 }
 
 function ensureSender(env: Envelope, p: Profile, acctEmail?: string, acctName?: string): void {
-  env.senderName = env.senderName || p.name || acctName || 'SignKit user'
-  env.senderEmail = env.senderEmail || acctEmail || p.email
+  if (!env.senderName || env.senderName === PLACEHOLDER_NAME) env.senderName = p.name || acctName || ''
+  env.senderEmail = env.senderEmail || p.email || acctEmail || ''
 }
 
 /** Mark as expired when past expiresAt. Returns true if it changed. */
@@ -218,6 +384,7 @@ async function expireIfDue(env: Envelope, now = Date.now()): Promise<boolean> {
   await store.saveEnvelope(env)
   await store.appendAudit(env.id, 'expired', 'system', `Expired on ${env.expiresAt}`)
   await keepCertificate(env, '')
+  await relay.revokeAll(env.id)
   return true
 }
 
@@ -242,6 +409,7 @@ export async function runEsignScheduler(): Promise<{ expired: number; reminded: 
   let expired = 0
   let reminded = 0
   try {
+    try { await pollRelay() } catch (e) { console.warn('[esign scheduler] relay', (e as Error).message) }
     const now = Date.now()
     for (const env of await store.listEnvelopes()) {
       if (env.status !== 'sent' || env.isTemplate) continue
@@ -265,6 +433,15 @@ function startScheduler(): void {
   if (schedulerTimer) return
   setTimeout(() => void runEsignScheduler(), 20_000)
   schedulerTimer = setInterval(() => void runEsignScheduler(), 60 * 60 * 1000)
+  // while anything is waiting on a signing link, poll the relay every 2 minutes (only while the app runs)
+  setInterval(() => void (async () => {
+    try {
+      const waiting = (await store.listEnvelopes()).filter((e) => e.status === 'sent' && !e.isTemplate)
+      for (const e of waiting) {
+        if ((await relay.listSessions(e.id)).some((s) => !s.revoked && !s.done)) { await pollRelay(); return }
+      }
+    } catch (e) { console.warn('[esign relay poll]', (e as Error).message) }
+  })(), 2 * 60 * 1000)
 }
 
 // ---- Building a recipient's response (received packages and in-person signing) ----
@@ -434,7 +611,8 @@ export function registerEsignIpc(): void {
     const usesMail = env.recipients.some((r) => r.role !== 'in-person')
     const acct = env.mailAccountId ? null : await getDefaultAccount()
     if (usesMail && !env.mailAccountId && !acct) throw new Error('No email account configured')
-    if (acct && !env.senderEmail) ensureSender(env, await profile(), acct.email, acct.fromName)
+    if (acct) ensureSender(env, await profile(), acct.email, acct.fromName)
+    await resolveSender(env)
     env.status = 'sent'
     env.sentAt = new Date().toISOString()
     env.lastReminderAt = undefined
@@ -525,6 +703,8 @@ export function registerEsignIpc(): void {
     env.completedAt = new Date().toISOString()
     await store.saveEnvelope(env)
     await store.appendAudit(id, 'voided', senderWho(env), reason ? `Voided: ${reason}` : 'Voided by sender')
+    const revoked = await relay.revokeAll(id)
+    if (revoked) await store.appendAudit(id, 'voided', 'system', `${revoked} signing link(s) revoked`)
     if (notify.length) {
       try {
         await sendMail(env.mailAccountId, {
@@ -544,10 +724,20 @@ export function registerEsignIpc(): void {
 
   h('runScheduler', () => runEsignScheduler())
 
+  // ---- Signing link settings ----
+  h('getSigningSettings', () => relay.getSigningSettings())
+  h('setSigningSettings', (patch: Partial<relay.SigningSettings>) => relay.setSigningSettings(patch))
+  h('testRelay', (relayUrl?: string) => relay.testRelay(relayUrl))
+  h('signingLinks', async (id: string) => (await relay.listSessions(id)).filter((s) => !s.revoked && !s.done).map((s) => ({ recipientId: s.recipientId, link: s.link, expiresAt: s.expiresAt })))
+
   h('checkReplies', async () => {
-    const mails = await fetchSignKitMail(undefined, 30)
-    let imported = 0
-    const errors: string[] = []
+    const web = await pollRelay()
+    let imported = web.imported
+    const errors: string[] = [...web.errors]
+    let mails: Awaited<ReturnType<typeof fetchSignKitMail>> = []
+    try { mails = await fetchSignKitMail(undefined, 30) } catch (e) {
+      if (!/No email account/.test((e as Error).message)) errors.push(`Email: ${(e as Error).message}`)
+    }
     for (const m of mails) {
       for (const a of m.attachments.filter((x) => x.filename.toLowerCase().endsWith('.signkit'))) {
         try {
@@ -563,7 +753,7 @@ export function registerEsignIpc(): void {
         }
       }
     }
-    return { checked: mails.length, imported, errors }
+    return { checked: mails.length, imported, viewed: web.viewed, errors }
   })
 
   h('importReply', async (src: string | Uint8Array) => {

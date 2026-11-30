@@ -15,7 +15,7 @@ export type Route =
   | { name: 'history' }
   | { name: 'bulk-send'; templateId?: string }
   | { name: 'host-sign'; id: string; recipientId: string } // in-person signing on this computer
-  | { name: 'settings'; tab?: 'profile' | 'mail' | 'certificate' | 'about' }
+  | { name: 'settings'; tab?: 'profile' | 'mail' | 'certificate' | 'about' | 'signing' }
 
 export const useNav = create<{ route: Route; go: (r: Route) => void }>((set) => ({
   route: { name: 'home' },

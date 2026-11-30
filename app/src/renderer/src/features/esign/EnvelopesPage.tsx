@@ -34,8 +34,9 @@ export default function EnvelopesPage() {
   const check = async (): Promise<void> => {
     setBusy('check')
     try {
-      const r = await invoke<{ checked: number; imported: number; errors: string[] }>('checkReplies')
+      const r = await invoke<{ checked: number; imported: number; viewed?: number; errors: string[] }>('checkReplies')
       if (r.imported) toast.ok(`Imported ${r.imported} repl${r.imported > 1 ? 'ies' : 'y'}`)
+      else if (r.viewed) toast.info(`${r.viewed} recipient${r.viewed > 1 ? 's' : ''} opened the signing link`)
       else toast.info('No new replies')
       r.errors.slice(0, 2).forEach((e) => toast.error(e))
       load()
