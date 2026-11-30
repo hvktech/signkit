@@ -9,6 +9,7 @@ import { FieldValueView, RecipientDot } from './Fields'
 import { VerifyResult } from './VerifyPage'
 import { editDraft } from './EnvelopeNewPage'
 import { STATUS_LABEL, fmtDate, invoke, statusTone, toU8 } from './lib'
+import { useTunnel } from './tunnel'
 
 interface Detail { envelope: Envelope; audit: AuditEvent[]; chainValid: boolean; hasFinal: boolean }
 
@@ -38,6 +39,9 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
     } catch (e) { toast.error(e) }
   }
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // replies and "opened" events arrive live from the local signing server
+  useEffect(() => window.api.on('esign:changed', (envId) => { if (envId === id) void load() }), [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tunnel = useTunnel()
 
   const act = async (key: string, fn: () => Promise<unknown>, ok?: string): Promise<void> => {
     setBusy(key)
@@ -80,6 +84,13 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
           </>}
         </>}
       />
+
+      {env.status === 'sent' && tunnel && tunnel.state !== 'online' && tunnel.state !== 'starting' && env.recipients.some((r) => isTurn(r) && r.role !== 'in-person' && (r.status === 'sent' || r.status === 'viewed')) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-[13px]" role="status">
+          <span>The signing server is offline, so recipients can't open their links right now. They can sign as soon as it's back online.</span>
+          <Button size="sm" loading={busy === 'tunnel'} onClick={() => act('tunnel', () => invoke('tunnelStart'))}>Go online</Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-[340px_1fr] gap-6">
         <div className="flex flex-col gap-4">

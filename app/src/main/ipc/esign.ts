@@ -11,7 +11,7 @@ import { buildPackage, parsePackage } from '../esign/package'
 import { certificatePdf, sealEnvelope, selfSign, stampOnly } from '../esign/seal'
 import { verifyPdf } from '../esign/verify'
 import { certInfo, exportPublicPem, generateCert, importCert } from '../esign/cert'
-import * as relay from '../esign/relay'
+import * as relay from '../esign/links'
 import type { MailAccount } from '@shared/types'
 
 type Manifest = SignPackageManifest & { audit?: AuditEvent[] }
@@ -117,23 +117,22 @@ ${o.code ? p('You will need the access code that the sender shares with you sepa
 }
 
 /** Get (or create) this recipient's signing link. Reminders and resends reuse an active link. */
-async function linkFor(env: Envelope, r: Recipient, pdf: Buffer, fresh: boolean): Promise<relay.RelaySession> {
+async function linkFor(env: Envelope, r: Recipient, pdf: Buffer, fresh: boolean): Promise<relay.WebSession> {
   if (!fresh) {
     const s = await relay.activeSession(env.id, r)
-    if (s) {
-      try {
-        const st = await relay.sessionStatus(s)
-        if (st.status === 'open') return s
-      } catch { /* fall through and create a new one */ }
-    }
+    if (s) return s
   }
   await relay.revokeAll(env.id, r.id)
   return relay.createSession(env, r, pdf, r.accessCode ? hashAccessCode(r.accessCode) : undefined)
 }
 
+const onlineNote = (sender: string): string => `This link works while ${sender} is online with SignKit open. If it doesn't open, please try again a little later.`
+
 async function sendRequest(env: Envelope, r: Recipient, pdf: Buffer, kind: 'request' | 'reminder' | 'resend' | 'corrected' = 'request'): Promise<void> {
   await resolveSender(env)
+  const base = await relay.publicUrl()
   const sess = await linkFor(env, r, pdf, kind === 'request' || kind === 'corrected')
+  const link = relay.linkOf(sess, base)
   const cfg = await relay.getSigningSettings()
   const verb = verbOf(r)
   const prefix = kind === 'reminder' ? 'Reminder: ' : kind === 'corrected' ? 'Updated: ' : ''
@@ -142,7 +141,7 @@ async function sendRequest(env: Envelope, r: Recipient, pdf: Buffer, kind: 'requ
   const button = verb === 'sign' ? 'Review & sign' : verb === 'approve' ? 'Review & approve' : 'Review document'
   const due = env.expiresAt ? new Date(env.expiresAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : ''
   const linkUntil = new Date(sess.expiresAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
-  const expiry = due ? `Please complete this by ${due}.` : `This link works until ${linkUntil}.`
+  const expiry = (due ? `Please complete this by ${due}.` : `This link works until ${linkUntil}.`) + ' ' + onlineNote(sender)
   const intro = `${esc(sender)}${env.senderEmail ? ` (<a href="mailto:${esc(env.senderEmail)}" style="color:#4F46E5">${esc(env.senderEmail)}</a>)` : ''} asked you to ${verb} <b>${esc(env.title)}</b>. It opens in your web browser on any computer or phone. Nothing to install.`
   const extra = kind === 'corrected' ? 'The sender updated some details. Please use this new link; earlier links no longer work.' : kind === 'reminder' ? 'This is a friendly reminder that this document is still waiting for you.' : undefined
   const attachments: OutgoingMail['attachments'] = []
@@ -155,22 +154,65 @@ async function sendRequest(env: Envelope, r: Recipient, pdf: Buffer, kind: 'requ
       `Hi ${r.name},`, `${sender}${env.senderEmail ? ` (${env.senderEmail})` : ''} asked you to ${verb} this document. Open the link below in any browser - nothing to install.`,
       ...(extra ? ['', extra] : []),
       ...(env.message ? ['', `Message from ${sender}:`, env.message] : []),
-      '', `${button}: ${sess.link}`, '', expiry,
+      '', `${button}: ${link}`, '', expiry,
       ...(r.accessCode ? ['You will need the access code that the sender shares with you separately.'] : []),
       '', 'This link is personal to you. Please do not forward this email.', '', 'Secured with end-to-end encryption by SignKit.'
     ].join('\n'),
-    html: requestMailHtml({ heading, title: env.title, hi: `Hi ${r.name},`, intro, message: env.message, extra, button, link: sess.link, expiry, code: !!r.accessCode, senderEmail: env.senderEmail }),
+    html: requestMailHtml({ heading, title: env.title, hi: `Hi ${r.name},`, intro, message: env.message, extra, button, link, expiry, code: !!r.accessCode, senderEmail: env.senderEmail }),
     attachments: attachments.length ? attachments : undefined,
     replyTo: env.senderEmail || undefined
   }
   await sendMail(env.mailAccountId, mail)
+  await relay.updateSession(env.id, sess.sessionId, { host: base })
+}
+
+/** The public address changed (quick tunnels get a new one after a restart): email the new link to everyone waiting. */
+const HOUR = 3_600_000
+let hostResending = false
+async function resendForHostChange(base: string): Promise<number> {
+  if (hostResending) return 0
+  hostResending = true
+  let n = 0
+  try {
+    for (const e of await store.listEnvelopes()) {
+      if (e.status !== 'sent' || e.isTemplate) continue
+      for (const s of await relay.listSessions(e.id)) {
+        if (s.revoked || s.done || s.submittedAt || !s.host || s.host === base) continue
+        if (Date.parse(s.expiresAt) < Date.now()) continue
+        if (s.hostResentAt && Date.now() - Date.parse(s.hostResentAt) < HOUR) continue
+        const env = await store.getEnvelope(e.id)
+        const r = env?.recipients.find((x) => x.id === s.recipientId)
+        if (!env || !r || r.status === 'signed' || r.status === 'declined') continue
+        try {
+          await resolveSender(env)
+          const link = relay.linkOf(s, base)
+          const sender = env.senderName
+          await sendMail(env.mailAccountId, {
+            to: [r.email],
+            subject: `Updated signing link: "${env.title}" [SignKit:${env.id}]`,
+            text: [`Hi ${r.name},`, '', `The address of your signing link for "${env.title}" from ${sender} has changed. Please use this link instead:`, '', link, '', onlineNote(sender), '', 'This link is personal to you. Please do not forward this email.'].join('\n'),
+            html: requestMailHtml({ heading: 'Updated signing link', title: env.title, hi: `Hi ${r.name},`, intro: `The address of your signing link from ${esc(sender)} has changed. Your document is still waiting for you; please use the button below. Earlier links to this document may no longer open.`, button: verbOf(r) === 'sign' ? 'Review & sign' : 'Open document', link, expiry: onlineNote(sender), code: !!r.accessCode, senderEmail: env.senderEmail }),
+            replyTo: env.senderEmail || undefined
+          })
+          await relay.updateSession(env.id, s.sessionId, { host: base, hostResentAt: new Date().toISOString() })
+          await store.appendAudit(env.id, 'resent', 'system', `Updated signing link emailed to ${who(r)}: link address changed`)
+          n++
+        } catch (err) {
+          console.warn('[esign] host-change resend failed', (err as Error).message)
+        }
+      }
+    }
+  } finally {
+    hostResending = false
+  }
+  return n
 }
 
 // ---- Web-link replies ----
 const methodLabel = (m: string): string => ({ 'email-link': 'Email link', 'access-code': 'Access code', 'typed-name': 'Typed full name' } as Record<string, string>)[m] ?? m
 
 /** Validate a decrypted web reply and merge it like a .signkit reply. Returns the updated envelope. */
-async function importWebReply(env: Envelope, sess: relay.RelaySession, reply: relay.ReplyPayload): Promise<Envelope> {
+async function importWebReply(env: Envelope, sess: relay.WebSession, reply: relay.ReplyPayload): Promise<Envelope> {
   if (reply.envelopeId !== env.id) throw new Error('Reply belongs to a different envelope')
   if (reply.recipientId !== sess.recipientId) throw new Error('Reply recipient does not match the link')
   if (env.status !== 'sent') throw new Error(`This envelope is already ${env.status}`)
@@ -220,44 +262,23 @@ async function importWebReply(env: Envelope, sess: relay.RelaySession, reply: re
   return advanceOrComplete(env)
 }
 
-/** Poll the relay for every waiting envelope: record "viewed" once, import submitted replies. */
-let polling = false
-export async function pollRelay(): Promise<{ imported: number; viewed: number; errors: string[] }> {
-  const out = { imported: 0, viewed: 0, errors: [] as string[] }
-  if (polling) return out
-  polling = true
-  try {
-    for (const e of await store.listEnvelopes()) {
-      if (e.status !== 'sent' || e.isTemplate) continue
-      const sessions = (await relay.listSessions(e.id)).filter((s) => !s.revoked && !s.done)
-      for (const s of sessions) {
-        try {
-          const env = await store.getEnvelope(e.id)
-          if (!env || env.status !== 'sent') break
-          const r = env.recipients.find((x) => x.id === s.recipientId)
-          if (!r || r.status === 'signed' || r.status === 'declined') continue
-          const st = await relay.sessionStatus(s)
-          if (st.openedAt && !s.viewedRecorded) {
-            await store.appendAudit(env.id, 'viewed', who(r), `Opened the signing link in a web browser (${st.openedAt})`, env.originalHash)
-            await relay.updateSession(env.id, s.sessionId, { viewedRecorded: true })
-            if (r.status === 'sent' || r.status === 'pending') { r.status = 'viewed'; await store.saveEnvelope(env) }
-            out.viewed++
-          }
-          if (st.status !== 'submitted') continue
-          const reply = await relay.fetchReply(s)
-          if (!reply) continue
-          await importWebReply(env, s, reply)
-          out.imported++
-        } catch (err) {
-          const msg = (err as Error).message
-          if (!/already/.test(msg)) out.errors.push(`${e.title}: ${msg}`)
-        }
-      }
-    }
-  } finally {
-    polling = false
-  }
-  return out
+/** A signer opened their link: record "viewed" once. */
+async function recordOpened(envId: string, s: relay.WebSession): Promise<void> {
+  if (s.viewedRecorded) return
+  const env = await store.getEnvelope(envId)
+  if (!env || env.status !== 'sent') return
+  const r = env.recipients.find((x) => x.id === s.recipientId)
+  if (!r) return
+  await store.appendAudit(env.id, 'viewed', who(r), `Opened the signing link in a web browser (${s.openedAt ?? new Date().toISOString()})`, env.originalHash)
+  await relay.updateSession(env.id, s.sessionId, { viewedRecorded: true })
+  if (r.status === 'sent' || r.status === 'pending') { r.status = 'viewed'; await store.saveEnvelope(env) }
+}
+
+/** A signer submitted a reply through the local signing server. */
+async function receiveWebReply(envId: string, s: relay.WebSession, reply: relay.ReplyPayload): Promise<void> {
+  const env = await store.getEnvelope(envId)
+  if (!env) throw new Error('This envelope no longer exists')
+  await importWebReply(env, s, reply)
 }
 
 /** Recipients of the current signing-order group who still have to act. */
@@ -409,7 +430,8 @@ export async function runEsignScheduler(): Promise<{ expired: number; reminded: 
   let expired = 0
   let reminded = 0
   try {
-    try { await pollRelay() } catch (e) { console.warn('[esign scheduler] relay', (e as Error).message) }
+    const url = relay.currentUrl()
+    if (url) { try { await resendForHostChange(url) } catch (e) { console.warn('[esign scheduler] links', (e as Error).message) } }
     const now = Date.now()
     for (const env of await store.listEnvelopes()) {
       if (env.status !== 'sent' || env.isTemplate) continue
@@ -433,15 +455,20 @@ function startScheduler(): void {
   if (schedulerTimer) return
   setTimeout(() => void runEsignScheduler(), 20_000)
   schedulerTimer = setInterval(() => void runEsignScheduler(), 60 * 60 * 1000)
-  // while anything is waiting on a signing link, poll the relay every 2 minutes (only while the app runs)
-  setInterval(() => void (async () => {
-    try {
-      const waiting = (await store.listEnvelopes()).filter((e) => e.status === 'sent' && !e.isTemplate)
-      for (const e of waiting) {
-        if ((await relay.listSessions(e.id)).some((s) => !s.revoked && !s.done)) { await pollRelay(); return }
-      }
-    } catch (e) { console.warn('[esign relay poll]', (e as Error).message) }
-  })(), 2 * 60 * 1000)
+}
+
+/** Start the local signing server; start the public tunnel now if anyone is waiting and auto-start is on. */
+export async function startSigningService(): Promise<void> {
+  relay.setHandlers({ reply: receiveWebReply, opened: recordOpened, host: (url) => void resendForHostChange(url) })
+  await relay.ensureServer()
+  const cfg = await relay.getSigningSettings()
+  if (cfg.autoStart && (await hasWaitingLinks())) await relay.startTunnel()
+}
+
+/** Whether any envelope is waiting on a web signer (used by the tray and the auto-start). */
+export async function hasWaitingLinks(): Promise<boolean> {
+  const waiting = (await store.listEnvelopes()).filter((e) => e.status === 'sent' && !e.isTemplate).map((e) => e.id)
+  return relay.anyWaiting(waiting)
 }
 
 // ---- Building a recipient's response (received packages and in-person signing) ----
@@ -562,6 +589,7 @@ export function registerEsignIpc(): void {
     ipcMain.handle(`esign:${ch}`, (_e, ...args) => fn(...args))
   }
   startScheduler()
+  void startSigningService().catch((e: Error) => console.warn('[signing service]', e.message))
 
   h('listEnvelopes', async () => {
     const list = await store.listEnvelopes()
@@ -727,13 +755,21 @@ export function registerEsignIpc(): void {
   // ---- Signing link settings ----
   h('getSigningSettings', () => relay.getSigningSettings())
   h('setSigningSettings', (patch: Partial<relay.SigningSettings>) => relay.setSigningSettings(patch))
-  h('testRelay', (relayUrl?: string) => relay.testRelay(relayUrl))
-  h('signingLinks', async (id: string) => (await relay.listSessions(id)).filter((s) => !s.revoked && !s.done).map((s) => ({ recipientId: s.recipientId, link: s.link, expiresAt: s.expiresAt })))
+  h('tunnelStatus', () => relay.tunnelStatus())
+  h('tunnelStart', () => relay.startTunnel())
+  h('tunnelStop', () => relay.stopTunnel())
+  h('tunnelRestart', () => relay.restartTunnel())
+  h('testLink', async () => `${await relay.publicUrl()}/#test`)
+  h('hasWaitingLinks', () => hasWaitingLinks())
+  h('signingLinks', async (id: string) => {
+    const url = relay.currentUrl()
+    return (await relay.listSessions(id)).filter((s) => !s.revoked && !s.done && !s.submittedAt)
+      .map((s) => ({ recipientId: s.recipientId, link: url ? relay.linkOf(s, url) : null, expiresAt: s.expiresAt }))
+  })
 
   h('checkReplies', async () => {
-    const web = await pollRelay()
-    let imported = web.imported
-    const errors: string[] = [...web.errors]
+    let imported = 0
+    const errors: string[] = []
     let mails: Awaited<ReturnType<typeof fetchSignKitMail>> = []
     try { mails = await fetchSignKitMail(undefined, 30) } catch (e) {
       if (!/No email account/.test((e as Error).message)) errors.push(`Email: ${(e as Error).message}`)
@@ -753,7 +789,7 @@ export function registerEsignIpc(): void {
         }
       }
     }
-    return { checked: mails.length, imported, viewed: web.viewed, errors }
+    return { checked: mails.length, imported, viewed: 0, errors }
   })
 
   h('importReply', async (src: string | Uint8Array) => {

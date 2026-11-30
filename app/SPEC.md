@@ -54,7 +54,31 @@ export async function getDefaultAccount(): Promise<import('@shared/types').MailA
 ```
 ESIGN uses subject format: `[SignKit:<envelopeId>] <title>` for outgoing requests and replies.
 
-## E-sign workflow (offline, email-based — no server)
+## Signing links (served from the sender's own PC — no SignKit server)
+- `src/main/esign/signcore.ts`: Node http server bound to **127.0.0.1** on a random (then remembered) port. Routes only:
+  `GET /`, `/app.js`, `/logic.js`, `/styles.css`, `/fonts/*` (from `resources/signing-web`), `GET /api/ping`,
+  `GET /api/s/:id` (status), `GET /api/s/:id/request` (encrypted request; first fetch records "viewed"),
+  `PUT /api/s/:id/reply` (once; 30 MB max). `x-sk-key` = signer secret, checked against its sha256 with a constant-time
+  compare. Expired/revoked → 410, already submitted → 409, bad key → 403, unknown → 404; >20 bad keys locks a session (423),
+  >30 per IP per 15 min → 429. Security headers (CSP `connect-src 'self' https://cdnjs.cloudflare.com`, no-referrer,
+  DENY, nosniff, `Cache-Control: no-store`).
+- `src/main/esign/tunnelcore.ts`: runs the bundled `vendor/cloudflared/cloudflared.exe` as a Cloudflare **Quick Tunnel**
+  (`tunnel --no-autoupdate --edge-ip-version auto --url http://127.0.0.1:<port>`, falls back to `--protocol http2`),
+  parses the `https://*.trycloudflare.com` URL, auto-restarts with backoff, killed (tree) on quit. Optional named tunnel:
+  Settings → Signing link → Advanced (token stored in the vault, passed via `TUNNEL_TOKEN` env, never to the renderer).
+- `src/main/esign/links.ts`: settings, per-envelope sessions (`envelopes/<id>/web-sessions.json`), encrypted request blobs,
+  server/tunnel singletons, IPC events `esign:tunnel` (status) and `esign:changed` (envelope id).
+- Link: `https://<host>/#<sessionId>.<signerSecret>.<aesKey>`; documents stay AES-256-GCM end-to-end encrypted with the
+  key only in the fragment. A reply PUT is decrypted and merged immediately (no polling) and the UI updates live.
+- Quick-tunnel hosts change after a restart: waiting recipients automatically get an "Updated signing link" email (same
+  session, new host; at most once per hour per recipient; audit `resent` "link address changed"). Reminders use the
+  current host. Emails say gently that the link works while the sender is online with SignKit open.
+- Signers can only sign while the sender's PC is on and SignKit runs. The tunnel starts on launch when someone is waiting
+  (setting, default on) or on send; closing the window hides to the tray while anyone is waiting (default on);
+  optional "Start SignKit when Windows starts" (`--hidden`).
+- The legacy `.signkit` package flow below still works (import reply file / check email).
+
+## Legacy .signkit package workflow (offline, email-based)
 1. Sender prepares an envelope (PDF + recipients + fields). Stored in vault `envelopes/<id>/envelope.json`, `document.pdf`, `audit.json`.
 2. Send: for each recipient in the current signing-order group, create a `.signkit` package (zip: `manifest.json`
    (SignPackageManifest) + `document.pdf`) and email it with a friendly HTML body explaining: "Open this attachment in

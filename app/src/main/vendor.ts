@@ -19,6 +19,11 @@ export function bundledSoffice(): string | null {
   return existsSync(p) ? p : null
 }
 
+export function bundledCloudflared(): string | null {
+  const p = vendorPath('cloudflared', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared')
+  return existsSync(p) ? p : null
+}
+
 export function tessdataDir(): string {
   return vendorPath('tessdata')
 }

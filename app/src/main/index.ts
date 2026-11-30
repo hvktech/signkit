@@ -1,14 +1,38 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, protocol, Tray, Menu, nativeImage } from 'electron'
 import { join, normalize } from 'path'
 import { promises as fs } from 'fs'
 import { readJson, writeJson } from './vault'
 import { registerPdfIpc } from './ipc/pdf'
 import { registerConvertIpc } from './ipc/convert'
-import { registerEsignIpc } from './ipc/esign'
+import { registerEsignIpc, hasWaitingLinks } from './ipc/esign'
+import { getSigningSettings, shutdownLinks } from './esign/links'
 import { registerMailIpc } from './ipc/mail'
 import type { Profile } from '@shared/types'
 
 let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+const startHidden = process.argv.includes('--hidden')
+
+function showWindow(): void {
+  if (!win || win.isDestroyed()) { createWindow(); return }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+/** Tray icon: SignKit keeps serving signing links while the window is closed. */
+function ensureTray(): void {
+  if (tray) return
+  tray = new Tray(nativeImage.createFromPath(join(__dirname, '../../resources/icon.png')).resize({ width: 16, height: 16 }))
+  tray.setToolTip('SignKit - signing links stay available while SignKit runs')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open SignKit', click: showWindow },
+    { type: 'separator' },
+    { label: 'Quit SignKit', click: () => { quitting = true; app.quit() } }
+  ]))
+  tray.on('click', showWindow)
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -29,7 +53,19 @@ function createWindow(): void {
       nodeIntegration: false
     }
   })
-  win.on('ready-to-show', () => win?.show())
+  win.on('ready-to-show', () => { if (!startHidden) win?.show() })
+  // Closing the window hides to the tray while signers are waiting, so links keep working.
+  let canClose = false
+  win.on('close', (e) => {
+    if (quitting || canClose) return
+    e.preventDefault()
+    void (async () => {
+      let keep = false
+      try { keep = (await getSigningSettings()).keepInTray && (await hasWaitingLinks()) } catch { /* close normally */ }
+      if (keep) { ensureTray(); win?.hide() }
+      else { canClose = true; win?.close() }
+    })()
+  })
   // Never open external pages inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url)
@@ -116,8 +152,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', (_e, argv) => {
   const file = argv.find((a) => a.endsWith('.signkit') || a.endsWith('.pdf'))
   if (win) {
-    if (win.isMinimized()) win.restore()
-    win.focus()
+    showWindow()
     if (file) win.webContents.send('app:openFile', file)
   }
 })
@@ -132,9 +167,19 @@ app.whenReady().then(async () => {
   registerEsignIpc()
   registerMailIpc()
   createWindow()
+  if (startHidden) ensureTray()
   const file = process.argv.find((a) => a.endsWith('.signkit'))
   if (file) win?.webContents.once('did-finish-load', () => win?.webContents.send('app:openFile', file))
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
 })
 
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
+let cleaned = false
+app.on('before-quit', (e) => {
+  quitting = true
+  if (cleaned) return
+  e.preventDefault()
+  cleaned = true
+  // stop cloudflared and the local server so nothing is left running
+  void shutdownLinks().finally(() => { tray?.destroy(); tray = null; app.quit() })
+})

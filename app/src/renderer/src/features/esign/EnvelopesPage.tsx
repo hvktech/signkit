@@ -23,6 +23,7 @@ export default function EnvelopesPage() {
 
   const load = (): void => { invoke<Envelope[]>('listEnvelopes').then(setList).catch((e) => { toast.error(e); setList([]) }) }
   useEffect(load, [])
+  useEffect(() => window.api.on('esign:changed', () => load()), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => {
     const t = TABS.find((x) => x.key === tab)!

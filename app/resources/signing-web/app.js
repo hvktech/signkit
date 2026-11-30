@@ -2,7 +2,8 @@
 // Link: https://<host>/#<sessionId>.<signerSecret>.<keyB64url>  (the fragment never reaches any server)
 import { attachmentName, effectiveValues, isFilled, isVisible, normName, validateRecipient } from './logic.js'
 
-const RELAY = 'https://raimofhynvwhqvbzumqq.supabase.co/functions/v1/relay'
+// Served by the sender's own SignKit app (through a Cloudflare tunnel); the API is same-origin.
+const API = '/api'
 const PDFJS_VERSION = '4.10.38'
 const PDFJS = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.min.mjs`
 const PDFJS_WORKER = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.mjs`
@@ -65,12 +66,12 @@ class RelayError extends Error { constructor(kind, msg) { super(msg); this.kind 
 async function relay(method, path, body) {
   let res
   try {
-    res = await fetch(RELAY + path, {
+    res = await fetch(API + path, {
       method, body, cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { 'x-sk-key': S.secret, ...(body ? { 'content-type': 'application/octet-stream' } : {}) }
     })
   } catch {
-    throw new RelayError('network', 'We could not reach the secure server. Check your internet connection and try again.')
+    throw new RelayError('network', 'We could not reach the sender’s computer. Check your internet connection, or try again a little later; the sender may be offline right now.')
   }
   if (res.ok) return res
   let msg = ''
@@ -78,6 +79,8 @@ async function relay(method, path, body) {
   if (res.status === 410) throw new RelayError('expired', msg || 'This signing link has expired or was cancelled by the sender.')
   if (res.status === 409) throw new RelayError('submitted', msg || 'A response has already been submitted with this link.')
   if (res.status === 401 || res.status === 403 || res.status === 404) throw new RelayError('badlink', msg || 'This signing link is not valid.')
+  if (res.status === 423 || res.status === 429) throw new RelayError('server', msg || 'Too many attempts. Please try again later.')
+  if ([502, 503, 504, 520, 521, 522, 523, 524, 530].includes(res.status)) throw new RelayError('network', 'The sender’s computer is offline right now. This link works while the sender has SignKit open; please try again a little later.')
   if (res.status === 413) throw new RelayError('toolarge', msg || 'Your response is too large. Try smaller attachments.')
   throw new RelayError('server', msg || `The secure server returned an error (${res.status}). Please try again.`)
 }
@@ -126,6 +129,7 @@ function showError(e) {
 
 async function start() {
   mount(h('div', { class: 'center' }, h('div', { class: 'spinner', role: 'status', 'aria-label': 'Loading' }), h('p', { class: 'muted', text: 'Opening your document securely…' })))
+  if (location.hash === '#test') return messageScreen('ok', 'Signing server is reachable', 'This page was served from the sender’s computer through a secure tunnel. Signing links will open here while SignKit is running.')
   const parts = location.hash.replace(/^#/, '').split('.')
   if (parts.length !== 3 || !/^[A-Za-z0-9_-]{16,64}$/.test(parts[0]) || !/^[A-Za-z0-9_-]{16,}$/.test(parts[1]) || !/^[A-Za-z0-9_-]{43}$/.test(parts[2])) {
     return messageScreen('bad', 'This link does not work', 'The signing link is incomplete. Open it again from the email; if you copied it, make sure you copied the whole link.')

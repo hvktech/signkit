@@ -19,6 +19,7 @@ extraResources:
     filter:
       - 'qpdf/**'
       - 'tessdata/**'
+      - 'cloudflared/**'
       - 'libreoffice/**'
       - '!libreoffice/share/extensions/**'
       - '!libreoffice/share/gallery/**'
