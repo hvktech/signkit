@@ -1,0 +1,14 @@
+appId: app.signkit.desktop
+productName: SignKit
+directories: { buildResources: build, output: dist }
+files: ['out/**', 'package.json']
+asarUnpack: ['resources/**']
+win: { target: nsis, artifactName: '${productName}-Setup-${version}.${ext}' }
+nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true }
+mac: { target: dmg }
+linux: { target: AppImage }
+fileAssociations:
+  - ext: signkit
+    name: SignKit signing request
+    description: SignKit envelope package
+    role: Editor

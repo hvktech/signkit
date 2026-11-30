@@ -1,0 +1,8 @@
+export { default as SelfSignPage } from './SelfSignPage'
+export { default as EnvelopesPage } from './EnvelopesPage'
+export { default as EnvelopeNewPage } from './EnvelopeNewPage'
+export { default as EnvelopeDetailPage } from './EnvelopeDetailPage'
+export { default as SignPackagePage } from './SignPackagePage'
+export { default as TemplatesPage } from './TemplatesPage'
+export { default as VerifyPage } from './VerifyPage'
+export { default as CertificatePanel } from './CertificatePanel'
