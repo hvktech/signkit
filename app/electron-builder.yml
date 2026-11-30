@@ -3,7 +3,7 @@ productName: SignKit
 directories: { buildResources: build, output: dist }
 files: ['out/**', 'resources/**', 'package.json']
 icon: build/icon.png
-asarUnpack: ['resources/**']
+asarUnpack: ['resources/**', 'node_modules/tesseract.js/**', 'node_modules/tesseract.js-core/**']
 win: { target: nsis, artifactName: '${productName}-Setup-${version}.${ext}' }
 nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true }
 mac: { target: dmg }
@@ -13,3 +13,20 @@ fileAssociations:
     name: SignKit signing request
     description: SignKit envelope package
     role: Editor
+extraResources:
+  - from: vendor
+    to: vendor
+    filter:
+      - 'qpdf/**'
+      - 'tessdata/**'
+      - 'libreoffice/**'
+      - '!libreoffice/share/extensions/**'
+      - '!libreoffice/share/gallery/**'
+      - '!libreoffice/share/wizards/**'
+      - '!libreoffice/share/template/**'
+      - '!libreoffice/share/basic/**'
+      - '!libreoffice/program/python-core-*/**'
+      - '!libreoffice/program/python*.exe'
+      - '!libreoffice/program/resource/!(en*)/**'
+      - '!libreoffice/share/registry/res/registry_!(en*).xcd'
+      - '!libreoffice/share/config/images_!(colibre).zip'

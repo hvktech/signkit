@@ -3,6 +3,7 @@ import { join, normalize } from 'path'
 import { promises as fs } from 'fs'
 import { readJson, writeJson } from './vault'
 import { registerPdfIpc } from './ipc/pdf'
+import { registerConvertIpc } from './ipc/convert'
 import { registerEsignIpc } from './ipc/esign'
 import { registerMailIpc } from './ipc/mail'
 import type { Profile } from '@shared/types'
@@ -127,6 +128,7 @@ app.whenReady().then(async () => {
   registerAppProtocol()
   registerCoreIpc()
   registerPdfIpc()
+  registerConvertIpc()
   registerEsignIpc()
   registerMailIpc()
   createWindow()
