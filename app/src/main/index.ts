@@ -1,5 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme } from 'electron'
-import { join } from 'path'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, protocol } from 'electron'
+import { join, normalize } from 'path'
 import { promises as fs } from 'fs'
 import { readJson, writeJson } from './vault'
 import { registerPdfIpc } from './ipc/pdf'
@@ -17,6 +17,7 @@ function createWindow(): void {
     minHeight: 680,
     show: false,
     title: 'SignKit',
+    icon: join(__dirname, '../../resources/icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0E0F13' : '#F7F7F8',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#8A8F98', height: 40 },
@@ -36,7 +37,30 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
 
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  else win.loadURL('app://signkit/index.html')
+}
+
+// Serve the packaged UI from a secure custom origin. file:// is an opaque origin in
+// Chromium, which blocks module workers (PDF.js) and makes PDF operations hang.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+])
+const MIME: Record<string, string> = {
+  html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2',
+  woff: 'font/woff', svg: 'image/svg+xml', png: 'image/png', json: 'application/json', wasm: 'application/wasm'
+}
+function registerAppProtocol(): void {
+  const root = normalize(join(__dirname, '../renderer'))
+  protocol.handle('app', async (req) => {
+    const file = normalize(join(root, decodeURIComponent(new URL(req.url).pathname)))
+    if (!file.startsWith(root)) return new Response('Forbidden', { status: 403 })
+    try {
+      const body = await fs.readFile(file)
+      return new Response(body, { headers: { 'content-type': MIME[file.split('.').pop()!] ?? 'application/octet-stream' } })
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+  })
 }
 
 export function mainWindow(): BrowserWindow | null {
@@ -100,6 +124,7 @@ app.on('second-instance', (_e, argv) => {
 app.whenReady().then(async () => {
   const profile = await readJson<Profile>('profile.json', { name: '', email: '', initials: '', theme: 'system' })
   nativeTheme.themeSource = profile.theme
+  registerAppProtocol()
   registerCoreIpc()
   registerPdfIpc()
   registerEsignIpc()

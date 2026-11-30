@@ -1,7 +1,8 @@
 appId: app.signkit.desktop
 productName: SignKit
 directories: { buildResources: build, output: dist }
-files: ['out/**', 'package.json']
+files: ['out/**', 'resources/**', 'package.json']
+icon: build/icon.png
 asarUnpack: ['resources/**']
 win: { target: nsis, artifactName: '${productName}-Setup-${version}.${ext}' }
 nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true }
