@@ -7,7 +7,7 @@ import type { Envelope, Profile } from '@shared/types'
 import { StatTile, Sparkline, cx, dailyCounts } from '@/components/ui'
 import { useNav, type Route } from '@/lib/nav'
 import { useTunnel } from '../esign/tunnel'
-import { STATUS_LABEL, fmtDate } from '../esign/lib'
+import { STATUS_LABEL, fmtDate, invoke } from '../esign/lib'
 
 const TOOLS: { title: string; icon: ReactNode; tool: string; tint: string }[] = [
   { title: 'Merge', icon: <Combine />, tool: 'merge', tint: 'bg-grad-peach' },
@@ -132,6 +132,18 @@ export default function HomePage() {
     ...list.filter((e) => e.title.toLowerCase().includes(s)).slice(0, 5).map((e) => ({ k: e.id, label: e.title || 'Untitled', icon: <FileText />, run: () => go({ name: 'envelope', id: e.id }) }))
   ]
   const online = tunnel?.state === 'online'
+  const starting = tunnel?.state === 'starting'
+  const [switching, setSwitching] = useState(false)
+  const toggleLink = async (): Promise<void> => {
+    if (switching) return
+    setSwitching(true)
+    const on = !(online || starting)
+    try {
+      // remember the choice so the link stays on (or off) across restarts
+      await invoke('setSigningSettings', { autoStart: on }).catch(() => undefined)
+      await invoke(on ? 'tunnelStart' : 'tunnelStop')
+    } catch { /* status card shows the result */ } finally { setSwitching(false) }
+  }
   const name = profile?.name?.trim() || 'there'
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const weekLabels = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return dayNames[d.getDay()] })
@@ -236,6 +248,13 @@ export default function HomePage() {
             </div>
             <StatTile tone="navy" label="Waiting signers" value={stats.waiting} />
             <StatTile tone="white" label="Address" value={tunnel?.mode === 'named' ? 'Fixed' : 'Quick'} />
+            <button role="switch" aria-checked={online || starting} aria-label="Signing link on or off" onClick={() => void toggleLink()} disabled={switching}
+              className="flex items-center gap-3 rounded-full bg-white/70 py-2 pl-4 pr-2 text-sm font-bold disabled:opacity-60">
+              {switching ? 'Please wait…' : online ? 'On' : starting ? 'Starting…' : 'Turn on'}
+              <span className={cx('relative h-7 w-12 rounded-full transition-colors', online || starting ? 'bg-[#1b2440]' : 'bg-[#1b2440]/25')}>
+                <span className={cx('absolute top-1 size-5 rounded-full bg-white shadow transition-all', online || starting ? 'left-6 bg-[#c6e377]' : 'left-1')} />
+              </span>
+            </button>
             <button onClick={() => go({ name: 'settings', tab: 'signing' })} className="rounded-full bg-[#1b2440] px-5 py-2.5 text-sm font-bold text-white hover:brightness-125">Manage</button>
           </div>
         </section>

@@ -141,8 +141,8 @@ function SigningLinkPanel() {
             <Button loading={busy === 'test'} onClick={copyTest}>Copy test link</Button>
           </div>
         </div>
-        <Toggle checked={s.autoStart} onChange={(v) => patch({ autoStart: v })} label="Start signing server when SignKit opens"
-          hint="Starts automatically when someone is waiting on a signing link. Otherwise it starts when you send." />
+        <Toggle checked={s.autoStart} onChange={(v) => patch({ autoStart: v })} label="Keep the signing link always on"
+          hint="Goes online whenever SignKit runs, so signers can open links at any time." />
         <Toggle checked={s.keepInTray} onChange={(v) => patch({ keepInTray: v })} label="Keep SignKit running in the tray when the window is closed"
           hint="While anyone is waiting to sign, closing the window keeps SignKit in the tray so links keep working. Quit from the tray menu." />
         <Toggle checked={s.openAtLogin} onChange={(v) => patch({ openAtLogin: v })} label="Start SignKit when Windows starts"

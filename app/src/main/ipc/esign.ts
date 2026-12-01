@@ -465,12 +465,12 @@ function startScheduler(): void {
   schedulerTimer = setInterval(() => void runEsignScheduler(), 60 * 60 * 1000)
 }
 
-/** Start the local signing server; start the public tunnel now if anyone is waiting and auto-start is on. */
+/** Start the local signing server; keep the public link always on unless auto-start is off. */
 export async function startSigningService(): Promise<void> {
   relay.setHandlers({ reply: receiveWebReply, opened: recordOpened, host: (url) => void resendForHostChange(url) })
   await relay.ensureServer()
   const cfg = await relay.getSigningSettings()
-  if (cfg.autoStart && (await hasWaitingLinks())) await relay.startTunnel()
+  if (cfg.autoStart) await relay.startTunnel()
 }
 
 /** Whether any envelope is waiting on a web signer (used by the tray and the auto-start). */
