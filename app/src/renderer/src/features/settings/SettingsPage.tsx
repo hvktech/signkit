@@ -20,14 +20,14 @@ export default function SettingsPage({ tab = 'profile' }: { tab?: Tab }) {
   return (
     <div>
       <PageHeader title="Settings" subtitle="Everything here is stored only on this computer, encrypted." />
-      <div className="mb-6 flex gap-1 border-b border-line">
+      <div className="mb-6 flex w-fit flex-wrap gap-1 rounded-full bg-sunken p-1">
         {TABS.map((t) => (
           <button
             key={t.key}
             onClick={() => go({ name: 'settings', tab: t.key })}
             className={cx(
-              '-mb-px border-b-2 px-3 pb-2.5 text-sm font-medium',
-              tab === t.key ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
+              'h-9 rounded-full px-4 text-sm font-semibold transition-colors',
+              tab === t.key ? 'bg-accent text-accent-ink shadow-glow' : 'text-muted hover:text-ink'
             )}
           >
             {t.label}

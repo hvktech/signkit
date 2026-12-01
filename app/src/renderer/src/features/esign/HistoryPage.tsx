@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { History, Search, Eye, Download, FileJson, FileText, ShieldCheck, Trash2, HardDrive, MoreHorizontal, Award, ArrowUpRight, Link2, Link2Off } from 'lucide-react'
 import type { AuditEvent, HistoryRecord, SignatureVerification } from '@shared/types'
-import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Select, cx, toast } from '@/components/ui'
+import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Select, Sparkline, StatTile, cx, dailyCounts, toast } from '@/components/ui'
 import { useNav } from '@/lib/nav'
 import { formatBytes } from '@/lib/pdf'
 import PdfPagesView from './PdfPagesView'
@@ -94,21 +94,39 @@ export default function HistoryPage() {
     <div className="mx-auto max-w-[1180px]">
       <PageHeader title="History" subtitle="Finished envelopes and documents you signed yourself, kept encrypted on this computer."
         actions={data && (
-          <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-[13px] text-muted" title="Space used in the encrypted vault by these records">
+          <div className="flex items-center gap-2 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-muted shadow-card" title="Space used in the encrypted vault by these records">
             <HardDrive className="size-4" /> {formatBytes(data.totalBytes)} used · {data.items.length} item{data.items.length === 1 ? '' : 's'}
           </div>
         )} />
 
+      {data && data.items.length > 0 && (
+        <div className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+          <div className="rounded-[24px] bg-grad-lavender p-5 text-[#1b2440] shadow-card dark:text-white">
+            <div className="text-[13px] font-semibold opacity-80">Vault</div>
+            <div className="text-[34px] font-extrabold leading-tight tracking-tight">{data.items.length} <span className="text-base font-bold">records</span></div>
+            <div className="mt-3 grid grid-cols-3 gap-2.5">
+              <StatTile tone="navy" label="Completed" value={data.items.filter((r) => r.status === 'completed').length} />
+              <StatTile tone="lime" label="Signed myself" value={data.items.filter((r) => r.kind === 'self-sign').length} />
+              <StatTile tone="white" label="Stored" value={formatBytes(data.totalBytes)} />
+            </div>
+          </div>
+          <div className="rounded-[24px] border border-line/70 bg-panel p-5 shadow-card">
+            <div className="text-[15px] font-extrabold tracking-tight">Finished this week</div>
+            <div className="text-[13px] text-muted">Documents completed per day</div>
+            <Sparkline values={dailyCounts(data.items.map((r) => r.finishedAt))} height={86} className="mt-2" label="Documents finished this week" />
+          </div>
+        </div>
+      )}
       <Card className="mb-4 flex flex-wrap items-center gap-2 p-3">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, name, email or ID" className="pl-9" aria-label="Search history" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, name, email or ID" className="pr-11" aria-label="Search history" />
+          <Search className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-orange" />
         </div>
         <Select value={status} onChange={setStatus} className="w-36" options={statuses.map((s) => ({ value: s, label: s === 'all' ? 'All statuses' : STATUS_LABEL[s] }))} />
         <Select value={kind} onChange={setKind} className="w-36" options={[{ value: 'all', label: 'All types' }, { value: 'envelope', label: 'Envelopes' }, { value: 'self-sign', label: 'Signed myself' }]} />
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-[150px]" aria-label="From date" title="From" />
+        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="!w-[160px]" aria-label="From date" title="From" />
         <span className="text-xs text-faint">to</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-[150px]" aria-label="To date" title="To" />
+        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="!w-[160px]" aria-label="To date" title="To" />
         <Select value={sort} onChange={(v) => setSort(v as Sort)} className="w-32" options={[{ value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }, { value: 'title', label: 'Title A–Z' }, { value: 'size', label: 'Largest' }]} />
       </Card>
 
@@ -121,23 +139,23 @@ export default function HistoryPage() {
         <Empty icon={<Search className="size-8" />} title="No matches" text="Try a different search or clear the filters."
           action={<Button onClick={() => { setQ(''); setStatus('all'); setKind('all'); setFrom(''); setTo('') }}>Clear filters</Button>} />
       ) : (
-        <Card className="overflow-visible">
-          <table className="w-full text-[13px]">
-            <thead className="border-b border-line bg-sunken/60 text-left text-xs text-muted">
+        <div className="overflow-visible">
+          <table className="w-full border-separate border-spacing-y-2 text-[13px] [&_tbody_td]:bg-panel [&_tbody_td]:border-y [&_tbody_td]:border-line/70 [&_tbody_td:first-child]:rounded-l-[18px] [&_tbody_td:first-child]:border-l [&_tbody_td:last-child]:rounded-r-[18px] [&_tbody_td:last-child]:border-r">
+            <thead className="text-left text-xs text-muted">
               <tr>
-                <th className="px-5 py-2.5 font-medium">Document</th>
+                <th className="w-[34%] px-5 py-2.5 font-medium">Document</th>
                 <th className="px-3 py-2.5 font-medium">Status</th>
                 <th className="px-3 py-2.5 font-medium">Finished</th>
                 <th className="px-3 py-2.5 font-medium">Size</th>
                 <th className="px-5 py-2.5 text-right font-medium">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {rows.map((r) => (
-                <tr key={r.kind + r.id} className="align-middle hover:bg-sunken/40">
+                <tr key={r.kind + r.id} className="align-middle shadow-card [&:hover_td]:border-orange/50">
                   <td className="max-w-0 px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <div className={cx('grid size-9 shrink-0 place-items-center rounded-lg', r.kind === 'self-sign' ? 'bg-ok/12 text-ok' : 'bg-accent-soft text-accent')}>
+                      <div className={cx('grid size-10 shrink-0 place-items-center rounded-[13px]', r.kind === 'self-sign' ? 'bg-grad-lime text-[#1b2440]' : 'bg-grad-sky text-[#1b2440]')}>
                         <FileText className="size-4" />
                       </div>
                       <div className="min-w-0">
@@ -186,7 +204,7 @@ export default function HistoryPage() {
               ))}
             </tbody>
           </table>
-        </Card>
+        </div>
       )}
 
       <Modal open={!!preview} onClose={() => setPreview(null)} title={preview ? `${preview.rec.title}${preview.which === 'certificate' ? ' – certificate' : ''}` : ''} width={860}
@@ -210,7 +228,7 @@ export default function HistoryPage() {
             </div>
             <div className="max-h-[55vh] overflow-auto rounded-lg border border-line">
               <table className="w-full text-[13px]">
-                <tbody className="divide-y divide-line">
+                <tbody>
                   {audit.audit.map((e) => (
                     <tr key={e.id} className="align-top">
                       <td className="whitespace-nowrap px-3 py-2 text-muted">{fmtDate(e.at)}</td>

@@ -56,52 +56,50 @@ export default function App() {
   }), [go])
 
   const active = activeKey(route)
+  const railBtn = (on: boolean): string => cx(
+    'relative grid size-11 place-items-center transition-all [&>svg]:size-[19px]',
+    on ? 'rounded-[14px] bg-accent text-accent-ink shadow-glow' : 'rounded-full text-faint hover:bg-sunken hover:text-ink'
+  )
+  const tip = (label: string): ReactNode => (
+    <span className="pointer-events-none absolute left-[54px] top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-full bg-navy px-3 py-1 text-xs font-semibold text-navy-ink opacity-0 shadow-card transition-opacity group-hover/rail:opacity-100 group-focus-visible/rail:opacity-100" aria-hidden="true">{label}</span>
+  )
   return (
     <div className="flex h-full">
-      <aside className="flex w-[232px] shrink-0 flex-col border-r border-line bg-panel">
-        <div className="drag flex h-14 items-center gap-2.5 px-5">
-          <div className="grid size-7 place-items-center rounded-lg bg-accent text-accent-ink">
-            <PenLine className="size-4" strokeWidth={2.5} />
+      <aside className="flex w-[76px] shrink-0 flex-col items-center pb-4">
+        <div className="drag flex h-10 w-full shrink-0" />
+        <div className="mb-6 flex flex-col items-center gap-1">
+          <div className="grid size-10 place-items-center rounded-[13px] bg-navy text-orange shadow-card dark:bg-orange dark:text-[#1b2440]">
+            <PenLine className="size-5" strokeWidth={2.5} />
           </div>
-          <span className="text-[15px] font-semibold tracking-tight">SignKit</span>
+          <span className="text-[11px] font-bold tracking-tight text-ink">SignKit</span>
         </div>
-        <nav className="flex flex-1 flex-col gap-0.5 px-3 pt-2">
+        <nav className="flex flex-1 flex-col items-center gap-2.5" aria-label="Main">
           {NAV.map((n) => (
-            <button
-              key={n.key}
-              onClick={() => go(n.route)}
-              className={cx(
-                'flex h-9 items-center gap-3 rounded-lg px-3 text-left text-[13.5px] font-medium transition-colors',
-                active === n.key ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-ink'
-              )}
-            >
+            <button key={n.key} onClick={() => go(n.route)} aria-label={n.label} aria-current={active === n.key ? 'page' : undefined}
+              className={cx('group/rail', railBtn(active === n.key))}>
               {n.icon}
-              {n.label}
+              {tip(n.label)}
             </button>
           ))}
         </nav>
-        <div className="flex flex-col gap-0.5 px-3 pb-3">
-          <button
-            onClick={() => go({ name: 'settings' })}
-            className={cx(
-              'flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] font-medium',
-              active === 'settings' ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-ink'
-            )}
-          >
-            <Settings className="size-4" /> Settings
+        <div className="flex flex-col items-center gap-2.5">
+          <button onClick={() => go({ name: 'settings' })} aria-label="Settings" aria-current={active === 'settings' ? 'page' : undefined}
+            className={cx('group/rail', railBtn(active === 'settings'))}>
+            <Settings />{tip('Settings')}
           </button>
-          <button onClick={toggleDark} className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] font-medium text-muted hover:bg-sunken hover:text-ink">
-            {dark ? <Sun className="size-4" /> : <Moon className="size-4" />} {dark ? 'Light mode' : 'Dark mode'}
+          <button onClick={toggleDark} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} className={cx('group/rail', railBtn(false), 'border border-line')}>
+            {dark ? <Sun /> : <Moon />}{tip(dark ? 'Light mode' : 'Dark mode')}
           </button>
-          <div className="mt-2 flex items-center gap-2 rounded-lg bg-sunken px-3 py-2 text-xs text-muted">
-            <Lock className="size-3.5 text-ok" /> Offline · encrypted vault
+          <div className="group/rail relative mt-1 grid size-8 place-items-center rounded-full bg-lime text-lime-ink" tabIndex={0} aria-label="Offline · encrypted vault">
+            <Lock className="size-3.5" />{tip('Offline · encrypted vault')}
           </div>
         </div>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
         <div className="drag h-10 shrink-0" />
-        <div className="min-h-0 flex-1 overflow-auto px-10 pb-10">
-          <div className="mx-auto max-w-[1180px]">
+        <div className="min-h-0 flex-1 overflow-auto pb-4 pr-4">
+          <div className="canvas min-h-full px-9 py-8">
+          <div className="mx-auto max-w-[1280px]">
             {route.name === 'home' && <HomePage />}
             {route.name === 'tools' && <ToolsPage />}
             {route.name === 'tool' && <ToolPage tool={route.tool} />}
@@ -116,6 +114,7 @@ export default function App() {
             {route.name === 'bulk-send' && <BulkSendPage templateId={route.templateId} />}
             {route.name === 'host-sign' && <SignPackagePage key={route.recipientId} host={{ envelopeId: route.id, recipientId: route.recipientId }} />}
             {route.name === 'settings' && <SettingsPage tab={route.tab} />}
+          </div>
           </div>
         </div>
       </main>

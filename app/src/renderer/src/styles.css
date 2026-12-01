@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
-/* SignKit design tokens — calm, trustworthy, high-contrast. Inter for UI, JetBrains Mono for IDs/hashes,
-   Caveat / Great Vibes / Dancing Script for typed signatures. */
+/* SignKit design tokens — colorful dashboard look (orange accent, navy, lime, sky, peach, lavender).
+   Inter for UI, JetBrains Mono for IDs/hashes, Caveat / Great Vibes / Dancing Script for typed signatures. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
@@ -24,33 +24,92 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
-  --radius-card: 14px;
+  --color-orange: var(--c-orange);
+  --color-navy: var(--c-navy);
+  --color-navy-ink: var(--c-navy-ink);
+  --color-lime: var(--c-lime);
+  --color-lime-ink: var(--c-lime-ink);
+  --color-sky: var(--c-sky);
+  --color-peach: var(--c-peach);
+  --color-lavender: var(--c-lavender);
+  --color-mint: var(--c-mint);
+  --color-side: var(--side);
+  --radius-card: 24px;
 }
 
 :root {
-  --bg: #f7f7f8; --panel: #ffffff; --sunken: #f0f0f2; --line: #e4e4e8;
-  --ink: #16171b; --muted: #5f6370; --faint: #9a9ea8;
-  --accent: #4f46e5; --accent-ink: #ffffff; --accent-soft: #eef0ff;
-  --ok: #138a55; --warn: #b26b00; --danger: #d4333f;
+  --bg: #eef3f3; --panel: #ffffff; --sunken: #f2f5f6; --line: #e3e9ea; --side: #f3f6f7;
+  --ink: #1b2440; --muted: #59627a; --faint: #8a93a6;
+  /* #E05A00 keeps white text at ≥4.5:1; --c-orange is the vivid decorative orange. */
+  --accent: #e05a00; --accent-ink: #ffffff; --accent-soft: #fff0e4;
+  --ok: #13804f; --warn: #a35f00; --danger: #cf2e3b;
+  --c-orange: #f7822f; --c-navy: #1b2440; --c-navy-ink: #ffffff;
+  --c-lime: #c6e377; --c-lime-ink: #1b2440; --c-sky: #7ec8f2; --c-blue: #5b8def;
+  --c-peach: #ffd8b0; --c-lavender: #c9c3f2; --c-mint: #7ccbd1;
+  --grad-peach: radial-gradient(120% 90% at 100% 0%, #c9c3f2 0%, transparent 60%), radial-gradient(90% 80% at 0% 100%, #ffc79a 0%, transparent 70%), linear-gradient(135deg, #ffe3c8 0%, #f6d6e6 55%, #d9d3f7 100%);
+  --grad-sky: radial-gradient(80% 70% at 85% 15%, #bfe6ff 0%, transparent 60%), linear-gradient(160deg, #8fd3f7 0%, #6aa6f0 60%, #5b8def 100%);
+  --grad-lime: repeating-linear-gradient(120deg, rgba(255,255,255,.0) 0 38px, rgba(255,255,255,.28) 38px 64px), linear-gradient(135deg, #dcf09a 0%, #c6e377 55%, #a9d461 100%);
+  --grad-lavender: radial-gradient(90% 80% at 100% 100%, #ffd8b0 0%, transparent 60%), linear-gradient(140deg, #e3dfff 0%, #c9c3f2 100%);
+  --grad-mint: linear-gradient(140deg, #c9f0f0 0%, #7ccbd1 100%);
+  --shadow-card: 0 1px 2px rgba(27,36,64,.04), 0 10px 30px -12px rgba(27,36,64,.14);
+  --shadow-glow-orange: 0 10px 24px -6px rgba(247,130,47,.55);
+  --page-deco: rgba(27,36,64,.06);
   color-scheme: light;
 }
 .dark {
-  --bg: #0e0f13; --panel: #16171c; --sunken: #1c1e24; --line: #2a2c34;
-  --ink: #ececf1; --muted: #a0a4b0; --faint: #6b6f7b;
-  --accent: #7c74ff; --accent-ink: #0e0f13; --accent-soft: #23234a;
-  --ok: #3ccf8e; --warn: #f0b34a; --danger: #ff6b76;
+  --bg: #0b1220; --panel: #111a2e; --sunken: #16213a; --line: #24304d; --side: #16213a;
+  --ink: #eef2fb; --muted: #a9b3cc; --faint: #7a86a3;
+  --accent: #ff8a3d; --accent-ink: #1b2440; --accent-soft: #3a2618;
+  --ok: #4fd69a; --warn: #f5b74e; --danger: #ff6b76;
+  --c-orange: #ff8a3d; --c-navy: #0a1020; --c-navy-ink: #ffffff;
+  --c-lime: #c6e377; --c-lime-ink: #1b2440; --c-sky: #5fb6ee; --c-blue: #4f7fe6;
+  --c-peach: #ffb98a; --c-lavender: #9d93ea; --c-mint: #4fb7bf;
+  --grad-peach: radial-gradient(120% 90% at 100% 0%, #8f7ff0 0%, transparent 60%), radial-gradient(90% 80% at 0% 100%, #ff9a5a 0%, transparent 70%), linear-gradient(135deg, #ffb27d 0%, #e98fbf 55%, #9a8cf0 100%);
+  --grad-sky: radial-gradient(80% 70% at 85% 15%, #7fd0ff 0%, transparent 60%), linear-gradient(160deg, #3fa9ea 0%, #3f74e0 60%, #3a5fd6 100%);
+  --grad-lime: repeating-linear-gradient(120deg, rgba(255,255,255,.0) 0 38px, rgba(255,255,255,.22) 38px 64px), linear-gradient(135deg, #d6f08a 0%, #b9dc5e 55%, #97c846 100%);
+  --grad-lavender: radial-gradient(90% 80% at 100% 100%, #ff9a6a 0%, transparent 60%), linear-gradient(140deg, #8d84ea 0%, #6b5fd8 100%);
+  --grad-mint: linear-gradient(140deg, #5fd0d6 0%, #2f9aa6 100%);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.3), 0 14px 34px -14px rgba(0,0,0,.6);
+  --shadow-glow-orange: 0 10px 26px -6px rgba(255,138,61,.6);
+  --page-deco: rgba(124,203,209,.07);
   color-scheme: dark;
 }
 
 html, body, #root { height: 100%; }
 body {
-  margin: 0; background: var(--bg); color: var(--ink);
+  margin: 0; color: var(--ink);
+  background:
+    radial-gradient(circle at 105% -10%, transparent 0 260px, var(--page-deco) 261px 262px, transparent 263px 400px, var(--page-deco) 401px 402px, transparent 403px),
+    radial-gradient(circle at -8% 110%, transparent 0 220px, var(--page-deco) 221px 222px, transparent 223px 360px, var(--page-deco) 361px 362px, transparent 363px),
+    var(--bg);
   font-family: var(--font-sans); font-size: 14px; line-height: 1.5;
   font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased;
 }
+.dark body {
+  background:
+    radial-gradient(600px 400px at 100% 0%, rgba(124,203,209,.10), transparent 70%),
+    radial-gradient(500px 400px at 0% 100%, rgba(255,138,61,.07), transparent 70%),
+    radial-gradient(circle at 105% -10%, transparent 0 260px, var(--page-deco) 261px 262px, transparent 263px),
+    var(--bg);
+}
 .drag { -webkit-app-region: drag; }
 .no-drag { -webkit-app-region: no-drag; }
-::selection { background: var(--accent-soft); }
+::selection { background: var(--c-peach); color: #1b2440; }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 2px solid var(--bg); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+*::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+:focus-visible { outline: 2px solid var(--c-orange); outline-offset: 2px; border-radius: 10px; }
+
+/* Shared decorative helpers */
+.shadow-card { box-shadow: var(--shadow-card); }
+.shadow-glow { box-shadow: var(--shadow-glow-orange); }
+.bg-grad-peach { background: var(--grad-peach); }
+.bg-grad-sky { background: var(--grad-sky); }
+.bg-grad-lime { background: var(--grad-lime); }
+.bg-grad-lavender { background: var(--grad-lavender); }
+.bg-grad-mint { background: var(--grad-mint); }
+.canvas { background: var(--panel); border-radius: 28px; box-shadow: var(--shadow-card); }
+.rail-tip { pointer-events: none; opacity: 0; transform: translateX(-4px); transition: opacity .15s, transform .15s; }
+.group\/rail:hover .rail-tip, .group\/rail:focus-visible .rail-tip { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}
