@@ -96,4 +96,4 @@ Tech stack: Electron, React, TypeScript, Tailwind CSS, pdf-lib, PDF.js, nodemail
 
 ## License
 
-All rights reserved unless a license file is added.
+[MIT](LICENSE) © 2026 hvktech. Bundled third-party tools (cloudflared, qpdf, Tesseract, LibreOffice) keep their own licenses.
