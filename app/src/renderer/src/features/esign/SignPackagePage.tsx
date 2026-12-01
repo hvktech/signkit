@@ -1,7 +1,7 @@
 // Recipient side: open a .signkit package, review, fill own fields, sign or decline, reply.
 import { useEffect, useMemo, useState } from 'react'
 import { FolderOpen, KeyRound, ArrowRight, CheckCircle2, Mail, Save, XCircle, PenLine, ShieldCheck, FileSignature, UserCheck, ArrowLeft } from 'lucide-react'
-import { doneLabel, effectiveValues, isVisible, normName, validateRecipient } from '@shared/esign-logic'
+import { doneLabel, effectiveValues, isVisible, validateRecipient } from '@shared/esign-logic'
 import type { Field, MailAccount, Recipient, SignPackageManifest } from '@shared/types'
 import { Button, Card, Field as FormField, Input, Modal, PageHeader, cx, toast } from '@/components/ui'
 import { useNav } from '@/lib/nav'
@@ -166,21 +166,23 @@ export default function SignPackagePage({ path, host }: { path?: string; host?: 
   }
 
   if (stage === 'identity' && env && me) {
-    const ok = normName(typedName) === normName(me.name)
+    const ok = !!typedName
     return (
       <div className="mx-auto max-w-[480px] pt-16">
         <Card className="p-6">
           <div className="mb-4 grid size-11 place-items-center rounded-xl bg-accent-soft text-accent"><UserCheck className="size-5" /></div>
           <h2 className="text-lg font-semibold">Confirm your identity</h2>
           <p className="mt-1 text-sm text-muted">
-            {host ? `In-person signing hosted by ${env.senderName}. ` : ''}This document is for <b className="text-ink">{me.name}</b>{me.email ? ` (${me.email})` : ''}. Type your full name to continue. It is recorded in the audit trail.
+            {host ? `In-person signing hosted by ${env.senderName}. ` : ''}This document is for <b className="text-ink">{me.name}</b>{me.email ? ` (${me.email})` : ''}. Confirm below to continue. Your declaration is recorded in the audit trail.
           </p>
           <form className="mt-5 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (ok) setStage('sign') }}>
-            <Input value={typedName} onChange={(e) => setTypedName(e.target.value)} placeholder={me.name} autoFocus aria-label="Your full name" />
-            {typedName && !ok && <span className="text-xs text-danger">The name must match {me.name}.</span>}
+            <label className="flex items-start gap-2.5 rounded-lg border border-line bg-sunken p-3 text-sm">
+              <input type="checkbox" className="mt-0.5" autoFocus checked={ok} onChange={(e) => setTypedName(e.target.checked ? me.name : '')} />
+              <span>I declare that I am <b>{me.name}</b>{me.email ? ` (${me.email})` : ''}, the person this document is addressed to, and that I am signing it myself.</span>
+            </label>
             <div className="flex justify-between">
               {host ? <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => go({ name: 'envelope', id: host.envelopeId })}>Back</Button> : <span />}
-              <Button variant="primary" type="submit" disabled={!ok}>I am {me.name.split(/\s+/)[0]}</Button>
+              <Button variant="primary" type="submit" disabled={!ok}>Continue</Button>
             </div>
           </form>
         </Card>

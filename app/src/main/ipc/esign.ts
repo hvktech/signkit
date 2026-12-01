@@ -3,7 +3,7 @@ import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import { randomBytes } from 'crypto'
 import type { AuditEvent, Envelope, Field, HistoryRecord, Profile, Recipient, RecipientVerification, SignPackageManifest } from '@shared/types'
-import { isActorRole, needsFields, normName, validateRecipient } from '@shared/esign-logic'
+import { isActorRole, needsFields, validateRecipient } from '@shared/esign-logic'
 import { readJson, sha256, uid } from '../vault'
 import { sendMail, fetchSignKitMail, getDefaultAccount, type OutgoingMail } from './mail'
 import * as store from '../esign/store'
@@ -148,7 +148,7 @@ async function sendRequest(env: Envelope, r: Recipient, pdf: Buffer, kind: 'requ
   if (cfg.attachPdf) attachments.push({ filename: `${fileSafe(env.title)}.pdf`, content: Buffer.from(await stampOnly(pdf, env.fields)), contentType: 'application/pdf' })
   const mail: OutgoingMail = {
     to: [r.email],
-    subject: `${prefix}${sender} sent you "${env.title}" to ${verb} [SignKit:${env.id}]`,
+    subject: env.subject?.trim() ? `${prefix}${env.subject.trim()}` : `${prefix}${sender} sent you "${env.title}" to ${verb}`,
     text: [
       heading, '', `Document: ${env.title}`, '',
       `Hi ${r.name},`, `${sender}${env.senderEmail ? ` (${env.senderEmail})` : ''} asked you to ${verb} this document. Open the link below in any browser - nothing to install.`,
@@ -209,7 +209,7 @@ async function resendForHostChange(base: string): Promise<number> {
 }
 
 // ---- Web-link replies ----
-const methodLabel = (m: string): string => ({ 'email-link': 'Email link', 'access-code': 'Access code', 'typed-name': 'Typed full name' } as Record<string, string>)[m] ?? m
+const methodLabel = (m: string): string => ({ 'email-link': 'Email link', 'access-code': 'Access code', 'typed-name': 'Typed full name', declaration: 'Identity declaration' } as Record<string, string>)[m] ?? m
 
 /** Validate a decrypted web reply and merge it like a .signkit reply. Returns the updated envelope. */
 async function importWebReply(env: Envelope, sess: relay.WebSession, reply: relay.ReplyPayload): Promise<Envelope> {
@@ -239,9 +239,10 @@ async function importWebReply(env: Envelope, sess: relay.WebSession, reply: rela
     mine.signedAt = at
     await store.appendAudit(env.id, 'declined', actor, `Declined${ctx}: ${mine.declineReason}`, env.originalHash)
   } else {
-    const typed = String(reply.verification?.typedName ?? '').trim()
-    if (!typed || normName(typed) !== normName(mine.name)) throw new Error(`Reply from ${mine.name}: typed name does not match`)
-    const methods = ['email-link', ...(mine.accessCode ? ['access-code'] : []), 'typed-name']
+    const typed = String(reply.verification?.typedName ?? '').trim() || mine.name
+    const declared = reply.verification?.methods?.includes('declaration') || reply.verification?.methods?.includes('typed-name')
+    if (!declared) throw new Error(`Reply from ${mine.name} is missing the identity declaration`)
+    const methods = ['email-link', ...(mine.accessCode ? ['access-code'] : []), 'declaration']
     if (mine.accessCode && !reply.verification?.methods?.includes('access-code')) throw new Error(`Reply from ${mine.name} did not pass the access code`)
     const backup = env.fields.map((f) => f.value)
     for (const f of env.fields) if (f.recipientId === mine.id && f.type !== 'formula') f.value = vals[f.id] || undefined
@@ -251,7 +252,7 @@ async function importWebReply(env: Envelope, sess: relay.WebSession, reply: rela
     mine.verification = { methods: labels, typedName: typed, at }
     mine.status = 'signed'
     mine.signedAt = at
-    await store.appendAudit(env.id, 'verified', actor, `Identity confirmed${ctx}: ${labels.join(', ')}; typed name "${typed}"`)
+    await store.appendAudit(env.id, 'verified', actor, `Identity confirmed${ctx}: ${labels.join(', ')}; declared to be ${mine.name}${typed !== mine.name ? ` (signed as "${typed}")` : ''}`)
     if (reply.action === 'approved') await store.appendAudit(env.id, 'approved', actor, `Agreed to do business electronically (ESIGN/UETA) and approved${ctx}`, env.originalHash)
     else if (reply.action === 'viewed') await store.appendAudit(env.id, 'viewed', actor, `Reviewed the document and confirmed${ctx}`, env.originalHash)
     else await store.appendAudit(env.id, 'signed', actor, `Agreed to do business electronically (ESIGN/UETA) and signed${ctx}`, env.originalHash)
@@ -259,7 +260,7 @@ async function importWebReply(env: Envelope, sess: relay.WebSession, reply: rela
   await store.appendAudit(env.id, 'imported', 'system', `Response from ${actor} received through the encrypted signing link (${reply.action})`, env.originalHash)
   await relay.updateSession(env.id, sess.sessionId, { done: true })
   await store.saveEnvelope(env)
-  return advanceOrComplete(env)
+  return env
 }
 
 /** A signer opened their link: record "viewed" once. */
@@ -278,7 +279,14 @@ async function recordOpened(envId: string, s: relay.WebSession): Promise<void> {
 async function receiveWebReply(envId: string, s: relay.WebSession, reply: relay.ReplyPayload): Promise<void> {
   const env = await store.getEnvelope(envId)
   if (!env) throw new Error('This envelope no longer exists')
-  await importWebReply(env, s, reply)
+  const updated = await importWebReply(env, s, reply)
+  // Seal, email the next group or distribute the final copy in the background, so the
+  // signer's browser gets its confirmation right away instead of waiting on SMTP.
+  setImmediate(() => {
+    advanceOrComplete(updated)
+      .catch((e) => store.appendAudit(updated.id, 'imported', 'system', `Could not continue after this response: ${(e as Error).message}`).catch(() => {}))
+      .finally(() => relay.broadcast('esign:changed', updated.id))
+  })
 }
 
 /** Recipients of the current signing-order group who still have to act. */
@@ -496,13 +504,13 @@ async function buildReply(args: SubmitArgs, opts: { codeVerified: boolean; host?
   }
   add('viewed', opts.host ? `Opened for in-person signing, hosted by ${opts.host}` : 'Opened the package in SignKit', env.originalHash)
   if (action === 'sign') {
-    if (!args.typedName || normName(args.typedName) !== normName(me.name)) throw new Error('Type your full name exactly as shown to confirm your identity')
+    if (!args.typedName) throw new Error('Confirm you are the named signer to continue')
     const methods = [opts.host ? `In person (hosted by ${opts.host})` : 'Email delivery']
     if (me.accessCode) methods.push('Access code')
-    methods.push('Typed full name')
+    methods.push('Identity declaration')
     const verification: RecipientVerification = { methods, typedName: args.typedName.trim(), at: now }
     me.verification = verification
-    add('verified', `Identity confirmed: ${methods.join(', ')}; typed name "${verification.typedName}"`)
+    add('verified', `Identity confirmed: ${methods.join(', ')}; declared to be ${me.name}`)
     for (const f of env.fields) if (f.recipientId === me.id && f.type !== 'formula') f.value = values[f.id] || undefined
     const errs = Object.values(validateRecipient(env.fields, me.id, {}))
     if (errs.length) throw new Error(errs[0])

@@ -290,7 +290,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
         <div className="grid grid-cols-[1.3fr_1fr] gap-6">
           <Card className="flex flex-col gap-4 p-5">
             <FormField label="Email subject">
-              <Input value={`[SignKit] ${env.title}`} disabled />
+              <Input value={env.subject ?? ''} placeholder={`Please sign: ${env.title}`} onChange={(e) => set({ subject: e.target.value })} />
             </FormField>
             <FormField label="Message" hint="Included in the email to each recipient.">
               <textarea value={env.message} onChange={(e) => set({ message: e.target.value })} rows={5}
@@ -343,7 +343,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
             </div>
             <div className="mt-4 flex gap-2 rounded-lg bg-sunken p-3 text-xs leading-relaxed text-muted">
               <Info className="mt-0.5 size-4 shrink-0" />
-              Each signer gets a .signkit file by email. When everyone has signed, SignKit seals the PDF with a certificate of completion and your digital signature, then emails it to all parties.
+              Each signer gets an email with a secure link and signs in their web browser, with nothing to install. Links work while your PC is on and SignKit is running. When everyone has signed, SignKit seals the PDF with a certificate of completion and your digital signature, then emails it to all parties.
             </div>
           </Card>
         </div>

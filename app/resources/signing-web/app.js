@@ -221,24 +221,19 @@ function codeScreen() {
 
 function identityScreen() {
   const me = S.me
-  const input = h('input', { class: 'input', id: 'fullname', autocomplete: 'name', placeholder: me.name, value: S.typedName, 'aria-describedby': 'name-err' })
-  const err = h('div', { class: 'err', id: 'name-err', 'aria-live': 'polite' })
-  const btn = h('button', { class: 'btn primary lg block', type: 'submit', disabled: true }, `I am ${firstName(me.name)}`)
-  const check = () => {
-    const ok = normName(input.value) === normName(me.name)
-    btn.disabled = !ok
-    err.textContent = input.value && !ok ? `The name must match ${me.name}.` : ''
-  }
-  input.addEventListener('input', check)
+  const box = h('input', { type: 'checkbox', id: 'declare' })
+  const btn = h('button', { class: 'btn primary lg block', type: 'submit', disabled: true }, 'Continue')
+  box.addEventListener('change', () => { btn.disabled = !box.checked })
   mount(h('div', { class: 'narrow' }, h('div', { class: 'card' },
     h('div', { class: 'icon-badge', 'aria-hidden': 'true' }, '👤'),
     h('h1', { text: 'Confirm your identity' }),
-    h('p', { class: 'muted' }, 'This document is for ', h('b', { text: me.name }), me.email ? ` (${me.email})` : '', '. Type your full name to continue. It is recorded in the audit trail.'),
-    h('form', { class: 'stack', style: { 'margin-top': '14px' }, onsubmit: (e) => { e.preventDefault(); if (!btn.disabled) { S.typedName = input.value.trim(); signView() } } },
-      h('label', { class: 'lbl', for: 'fullname' }, 'Your full name', input), err, btn)
+    h('p', { class: 'muted' }, 'This document is addressed to ', h('b', { text: me.name }), me.email ? ` (${me.email})` : '', '. Your declaration is recorded in the audit trail.'),
+    h('form', { class: 'stack', style: { 'margin-top': '14px' }, onsubmit: (e) => { e.preventDefault(); if (box.checked) { S.typedName = me.name; signView() } } },
+      h('label', { class: 'consent', for: 'declare' }, box,
+        h('span', {}, 'I declare that I am ', h('b', { text: me.name }), ', the person this document is addressed to, and that I am signing it myself.')),
+      btn)
   )), footer())
-  check()
-  input.focus()
+  box.focus()
 }
 
 // ---------- signing view ----------
@@ -556,10 +551,11 @@ function declineModal() {
 async function submit(action, reason) {
   if (S.busy) return false
   S.busy = true
+  let progress = null
   try {
     const methods = ['email-link']
     if (S.payload.accessCodeHash) methods.push('access-code')
-    if (action !== 'declined') methods.push('typed-name')
+    if (action !== 'declined') methods.push('declaration')
     const reply = {
       v: 1, envelopeId: S.env.id, recipientId: S.me.id, action,
       values: action === 'declined' ? {} : cleanValues(),
@@ -570,8 +566,14 @@ async function submit(action, reason) {
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
       pdfSha256: S.pdfHash
     }
+    progress = submittingOverlay(action)
+    progress.set(15, 'Encrypting your response…')
     const blob = await encrypt(new TextEncoder().encode(JSON.stringify(reply)))
+    progress.set(40, 'Sending securely…')
     await relay('PUT', `/s/${S.id}/reply`, blob)
+    progress.set(100, 'Submitted')
+    await new Promise((r) => setTimeout(r, 350))
+    progress.close()
     doneScreen(action)
     return true
   } catch (e) {
@@ -579,7 +581,38 @@ async function submit(action, reason) {
     toast(e?.message || 'Could not submit. Please try again.', true)
     return false
   } finally {
+    progress?.close()
     S.busy = false
+  }
+}
+
+/** Full-screen "Submitting…" overlay with a progress bar that keeps creeping while the upload runs. */
+function submittingOverlay(action) {
+  document.querySelectorAll('.backdrop').forEach((b) => b.remove())
+  const label = action === 'declined' ? 'Submitting your decline' : action === 'approved' ? 'Submitting your approval' : action === 'viewed' ? 'Submitting' : 'Submitting your signature'
+  const fill = h('div', { class: 'pbar-fill' })
+  const status = h('p', { class: 'muted', 'aria-live': 'polite', text: 'Preparing…' })
+  const pct = h('div', { class: 'pbar-pct', text: '0%' })
+  const el = h('div', { class: 'backdrop submit-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': label },
+    h('div', { class: 'card submit-card' },
+      h('div', { class: 'spinner', 'aria-hidden': 'true' }),
+      h('h2', { text: label }),
+      status,
+      h('div', { class: 'pbar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill),
+      pct,
+      h('p', { class: 'faint small', text: 'This usually takes a few seconds. Please keep this page open.' })))
+  document.body.appendChild(el)
+  let cur = 0, target = 5
+  const paint = () => { fill.style.width = cur + '%'; pct.textContent = Math.round(cur) + '%'; el.querySelector('.pbar').setAttribute('aria-valuenow', String(Math.round(cur))) }
+  const timer = setInterval(() => {
+    // ease toward the target; while waiting on the network, creep slowly up to 92%
+    if (cur < target) cur = Math.min(target, cur + Math.max(0.6, (target - cur) * 0.18))
+    else if (target < 100 && cur < 92) cur += 0.35
+    paint()
+  }, 60)
+  return {
+    set(p, msg) { target = Math.max(target, p); if (msg) status.textContent = msg; if (p >= 100) { cur = 100; paint() } },
+    close() { clearInterval(timer); el.remove() }
   }
 }
 

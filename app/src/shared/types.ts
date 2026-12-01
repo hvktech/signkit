@@ -65,6 +65,8 @@ export interface Envelope {
   id: string
   title: string
   message: string
+  /** Custom email subject; defaults to the document title. */
+  subject?: string
   status: EnvelopeStatus
   createdAt: string
   updatedAt: string
