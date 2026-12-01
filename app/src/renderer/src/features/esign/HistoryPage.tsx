@@ -92,7 +92,7 @@ export default function HistoryPage() {
   const statuses = ['all', 'completed', 'declined', 'voided', 'expired']
   return (
     <div className="mx-auto max-w-[1180px]">
-      <PageHeader title="History" subtitle="Finished envelopes and documents you signed yourself, kept encrypted on this computer."
+      <PageHeader title="History" subtitle="Finished signing requests and documents you signed yourself, kept encrypted on this computer."
         actions={data && (
           <div className="flex items-center gap-2 rounded-full border border-line bg-panel px-4 py-2 text-[13px] font-medium text-muted shadow-card" title="Space used in the encrypted vault by these records">
             <HardDrive className="size-4" /> {formatBytes(data.totalBytes)} used · {data.items.length} item{data.items.length === 1 ? '' : 's'}
@@ -123,7 +123,7 @@ export default function HistoryPage() {
           <Search className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-orange" />
         </div>
         <Select value={status} onChange={setStatus} className="w-36" options={statuses.map((s) => ({ value: s, label: s === 'all' ? 'All statuses' : STATUS_LABEL[s] }))} />
-        <Select value={kind} onChange={setKind} className="w-36" options={[{ value: 'all', label: 'All types' }, { value: 'envelope', label: 'Envelopes' }, { value: 'self-sign', label: 'Signed myself' }]} />
+        <Select value={kind} onChange={setKind} className="w-36" options={[{ value: 'all', label: 'All types' }, { value: 'envelope', label: 'Documents' }, { value: 'self-sign', label: 'Signed myself' }]} />
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="!w-[160px]" aria-label="From date" title="From" />
         <span className="text-xs text-faint">to</span>
         <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="!w-[160px]" aria-label="To date" title="To" />
@@ -134,7 +134,7 @@ export default function HistoryPage() {
         <div className="p-10 text-center text-sm text-muted">Loading…</div>
       ) : !data.items.length ? (
         <Empty icon={<History className="size-8" />} title="Nothing here yet"
-          text="Completed, declined, voided and expired envelopes appear here, along with documents you sign yourself." />
+          text="Completed, declined, voided and expired documents appear here, along with documents you sign yourself." />
       ) : !rows.length ? (
         <Empty icon={<Search className="size-8" />} title="No matches" text="Try a different search or clear the filters."
           action={<Button onClick={() => { setQ(''); setStatus('all'); setKind('all'); setFrom(''); setTo('') }}>Clear filters</Button>} />
@@ -184,7 +184,7 @@ export default function HistoryPage() {
                             { icon: <FileText className="size-4" />, label: 'Export audit (PDF)', fn: () => exportAudit(r, 'pdf') },
                             { icon: <FileJson className="size-4" />, label: 'Export audit (JSON)', fn: () => exportAudit(r, 'json') },
                             { icon: <ShieldCheck className="size-4" />, label: 'Verify signature', fn: () => verifyRec(r) },
-                            ...(r.kind === 'envelope' ? [{ icon: <ArrowUpRight className="size-4" />, label: 'Envelope details', fn: () => go({ name: 'envelope', id: r.id }) }] : [])
+                            ...(r.kind === 'envelope' ? [{ icon: <ArrowUpRight className="size-4" />, label: 'Document details', fn: () => go({ name: 'envelope', id: r.id }) }] : [])
                           ].map((m) => (
                             <button key={m.label} role="menuitem" onClick={() => { setMenu(null); void m.fn() }}
                               className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-ink hover:bg-sunken">

@@ -62,7 +62,7 @@ function Arc({ done, total }: { done: number; total: number }) {
   const a = Math.PI * (1 - f)
   const x = c + r * Math.cos(a), y = base - r * Math.sin(a)
   return (
-    <svg viewBox="0 0 220 122" className="w-full" role="img" aria-label={`${done} of ${total} envelopes completed`}>
+    <svg viewBox="0 0 220 122" className="w-full" role="img" aria-label={`${done} of ${total} documents completed`}>
       <path d={`M${c - r},${base} A${r},${r} 0 0 1 ${c + r},${base}`} fill="none" stroke="var(--faint)" strokeOpacity=".5" strokeWidth="3" strokeDasharray="1 8" strokeLinecap="round" />
       {f > 0 && <path d={`M${c - r},${base} A${r},${r} 0 0 1 ${x},${y}`} fill="none" stroke="var(--c-orange)" strokeWidth="4" strokeDasharray="1 8" strokeLinecap="round" />}
       <circle cx={x} cy={y} r="14" fill="var(--c-orange)" opacity=".2" />
@@ -149,7 +149,7 @@ export default function HomePage() {
             <span className="block text-[28px] font-extrabold tracking-tight">{name}</span>
           </h1>
           <div className="relative w-[300px] max-w-full">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search anything…" aria-label="Search tools and envelopes"
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search anything…" aria-label="Search tools and documents"
               className="h-12 w-full rounded-full border border-line bg-panel pl-5 pr-12 text-sm text-ink shadow-card placeholder:text-faint focus:border-orange focus:outline-none focus:ring-4 focus:ring-orange/15" />
             <Search className="pointer-events-none absolute right-4 top-1/2 size-5 -translate-y-1/2 text-orange" />
             {s && (
@@ -204,11 +204,11 @@ export default function HomePage() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-[17px] font-extrabold tracking-tight">This week</h2>
-              <p className="text-[13px] text-muted">Envelope activity over the last 7 days</p>
+              <p className="text-[13px] text-muted">Document activity over the last 7 days</p>
             </div>
-            <button className="rounded-full border border-line px-4 py-1.5 text-[13px] font-semibold hover:border-orange" onClick={() => go({ name: 'envelopes' })}>Envelopes</button>
+            <button className="rounded-full border border-line px-4 py-1.5 text-[13px] font-semibold hover:border-orange" onClick={() => go({ name: 'envelopes' })}>Documents</button>
           </div>
-          <Sparkline values={stats.week} height={84} className="mt-3" label="Envelope activity this week" />
+          <Sparkline values={stats.week} height={84} className="mt-3" label="Document activity this week" />
           <div className="mt-1 flex justify-between px-1 text-[11px] font-semibold text-faint">{weekLabels.map((d, i) => <span key={i}>{d}</span>)}</div>
         </section>
 
@@ -267,11 +267,11 @@ export default function HomePage() {
                 <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-bold">{e.title || 'Untitled'}</span><span className="text-xs text-muted">{fmtDate(e.updatedAt)}</span></span>
                 <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-bold', e.status === 'completed' ? 'bg-lime text-lime-ink' : e.status === 'sent' ? 'bg-peach text-[#1b2440]' : 'bg-sunken text-muted')}>{STATUS_LABEL[e.status]}</span>
               </button>
-            )) : <p className="rounded-2xl bg-panel p-4 text-sm text-muted">No envelopes yet. Your recent activity shows up here.</p>}
+            )) : <p className="rounded-2xl bg-panel p-4 text-sm text-muted">No documents yet. Your recent activity shows up here.</p>}
           </div>
         </div>
         <button onClick={() => go({ name: 'envelope-new' })} className="mt-auto flex h-12 items-center justify-center gap-2 rounded-full bg-accent font-bold text-accent-ink shadow-glow transition-transform hover:-translate-y-0.5">
-          <Plus className="size-5" /> New envelope
+          <Plus className="size-5" /> New document
         </button>
       </aside>
     </div>

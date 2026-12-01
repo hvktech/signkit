@@ -77,7 +77,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
 
   const step1Error = useMemo(() => {
     if (!pdf) return 'Add a PDF document'
-    if (!env.title.trim()) return 'Give the envelope a title'
+    if (!env.title.trim()) return 'Give the document a title'
     if (!actors.length) return 'Add at least one person who needs to sign'
     for (const r of env.recipients) {
       if (!r.name.trim()) return 'Every recipient needs a name'
@@ -127,7 +127,7 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
       const saved = await saveDraft(true)
       if (!saved) return
       await invoke('send', saved.id)
-      toast.ok('Sent. You’ll see replies under Envelopes.')
+      toast.ok('Sent. You’ll see replies under Documents.')
       go({ name: 'envelope', id: saved.id })
     } catch (e) { toast.error(e) } finally { setBusy('') }
   }
@@ -172,9 +172,9 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
   return (
     <div className="mx-auto max-w-[1180px]">
       <PageHeader
-        title={templateId ? 'New envelope from template' : 'New envelope'}
+        title={templateId ? 'New document from template' : 'New document'}
         subtitle="Prepare a document, choose who signs, and send it by email."
-        actions={<Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => go({ name: 'envelopes' })}>Envelopes</Button>}
+        actions={<Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => go({ name: 'envelopes' })}>Documents</Button>}
       />
       {header}
 

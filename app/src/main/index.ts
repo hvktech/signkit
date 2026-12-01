@@ -1,10 +1,10 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, protocol, Tray, Menu, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, protocol, Tray, Menu, nativeImage, Notification } from 'electron'
 import { join, normalize } from 'path'
 import { promises as fs } from 'fs'
 import { readJson, writeJson } from './vault'
 import { registerPdfIpc } from './ipc/pdf'
 import { registerConvertIpc } from './ipc/convert'
-import { registerEsignIpc, hasWaitingLinks } from './ipc/esign'
+import { registerEsignIpc, hasWaitingLinks, waitingLinkCount } from './ipc/esign'
 import { getSigningSettings, shutdownLinks } from './esign/links'
 import { registerMailIpc } from './ipc/mail'
 import type { Profile } from '@shared/types'
@@ -12,6 +12,11 @@ import type { Profile } from '@shared/types'
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+// Kept fresh in the background: Windows asks about shutdown synchronously.
+let waitingCount = 0
+async function refreshWaiting(): Promise<void> {
+  try { waitingCount = await waitingLinkCount() } catch { /* keep last value */ }
+}
 const startHidden = process.argv.includes('--hidden')
 
 function showWindow(): void {
@@ -72,6 +77,20 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // Windows shutdown / sign-out: hold it and warn when signers are still waiting.
+  win.on('query-session-end', (e) => {
+    if (waitingCount === 0) return
+    e.preventDefault()
+    const docs = `${waitingCount} document${waitingCount === 1 ? ' is' : 's are'} waiting for signatures`
+    const body = `${docs}. If this PC shuts down, signing links stop working until SignKit runs again.`
+    if (Notification.isSupported()) new Notification({ title: 'SignKit: signers are waiting', body }).show()
+    showWindow()
+    void dialog.showMessageBox(win!, {
+      type: 'warning', title: 'Signers are waiting', message: docs,
+      detail: body + '\n\nTo shut down anyway, choose "Shut down anyway" on the Windows screen, or quit SignKit first.',
+      buttons: ['Keep PC on', 'Quit SignKit'], defaultId: 0, cancelId: 0
+    }).then((r) => { if (r.response === 1) { quitting = true; app.quit() } })
+  })
 
   if (process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadURL('app://signkit/index.html')
@@ -168,6 +187,10 @@ app.whenReady().then(async () => {
   registerMailIpc()
   createWindow()
   if (startHidden) ensureTray()
+  // Start with Windows (on by default) so links come back after a restart.
+  if (app.isPackaged) void getSigningSettings().then((st) => app.setLoginItemSettings({ openAtLogin: st.openAtLogin, args: ['--hidden'] })).catch(() => {})
+  void refreshWaiting()
+  setInterval(() => void refreshWaiting(), 60_000)
   const file = process.argv.find((a) => a.endsWith('.signkit'))
   if (file) win?.webContents.once('did-finish-load', () => win?.webContents.send('app:openFile', file))
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())

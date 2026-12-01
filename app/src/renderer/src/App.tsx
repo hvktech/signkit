@@ -16,7 +16,7 @@ const NAV: { key: Route['name']; label: string; icon: ReactNode; route: Route }[
   { key: 'home', label: 'Home', icon: <Home className="size-4" />, route: { name: 'home' } },
   { key: 'tools', label: 'PDF Tools', icon: <Wrench className="size-4" />, route: { name: 'tools' } },
   { key: 'self-sign', label: 'Sign myself', icon: <PenLine className="size-4" />, route: { name: 'self-sign' } },
-  { key: 'envelopes', label: 'Envelopes', icon: <Send className="size-4" />, route: { name: 'envelopes' } },
+  { key: 'envelopes', label: 'Documents', icon: <Send className="size-4" />, route: { name: 'envelopes' } },
   { key: 'history', label: 'History', icon: <History className="size-4" />, route: { name: 'history' } },
   { key: 'templates', label: 'Templates', icon: <LayoutTemplate className="size-4" />, route: { name: 'templates' } },
   { key: 'verify', label: 'Verify', icon: <ShieldCheck className="size-4" />, route: { name: 'verify' } }

@@ -53,7 +53,7 @@ export default function SignPackagePage({ path, host }: { path?: string; host?: 
       const rec = m.envelope.recipients.find((x) => x.id === m.forRecipientId)
       if (!rec) throw new Error('This package is not addressed to anyone')
       if (rec.status === 'signed' || rec.status === 'declined') {
-        toast.info('This is a reply file. Import it from Envelopes on the sender’s computer.')
+        toast.info('This is a reply file. Import it from Documents on the sender’s computer.')
         return
       }
       setManifest(m); setPdf(toU8(r.pdf)); setConsent(false); setCode(''); setTypedName('')
@@ -277,7 +277,7 @@ export default function SignPackagePage({ path, host }: { path?: string; host?: 
 
       <Modal open={finishOpen && !!host} onClose={() => setFinishOpen(false)} title={`${actionWord} in person`} width={460}
         footer={<><Button variant="ghost" onClick={() => setFinishOpen(false)}>Cancel</Button><Button variant="primary" loading={!!busy} onClick={() => submit('sign', false)}>{actionWord} as {me.name}</Button></>}>
-        <p className="text-sm text-muted">{me.name}’s response is recorded on this computer with the identity confirmation, then the envelope moves on.</p>
+        <p className="text-sm text-muted">{me.name}’s response is recorded on this computer with the identity confirmation, then the document moves on.</p>
       </Modal>
 
       <Modal open={finishOpen && !host} onClose={() => setFinishOpen(false)} title={`${doneLabel(me) === 'Signed' ? 'Send your signature back' : 'Send your response back'}`} width={500}>
@@ -311,7 +311,7 @@ export default function SignPackagePage({ path, host }: { path?: string; host?: 
             <Button variant="danger" disabled={!hasMail} loading={busy === 'send'} onClick={() => submit('decline', true)}>Decline and email</Button>
           </>}
         </>}>
-        <p className="mb-3 text-sm text-muted">{env.senderName} will be told you declined. The envelope will stop for everyone.</p>
+        <p className="mb-3 text-sm text-muted">{env.senderName} will be told you declined. The document will stop for everyone.</p>
         <FormField label="Reason">
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} autoFocus
             className="rounded-lg border border-line bg-panel p-2.5 text-sm focus:border-accent focus:outline-none" />

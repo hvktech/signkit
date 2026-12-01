@@ -60,19 +60,19 @@ export default function EnvelopesPage() {
   return (
     <div className="mx-auto max-w-[1180px]">
       <PageHeader
-        title="Envelopes"
+        title="Documents"
         subtitle="Documents you sent for signature."
         actions={<>
           <Button icon={<MailCheck className="size-4" />} loading={busy === 'check'} onClick={check}>Check for replies</Button>
           <Button icon={<FileInput className="size-4" />} loading={busy === 'import'} onClick={importFile}>Import reply</Button>
-          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New envelope</Button>
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New document</Button>
         </>}
       />
       {list && list.length > 0 && (
         <div className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
           <div className="relative overflow-hidden rounded-[24px] bg-grad-sky p-5 text-[#1b2440] shadow-card">
             <div className="text-[13px] font-semibold text-[#1b2440]/75">Overview</div>
-            <div className="text-[34px] font-extrabold leading-tight tracking-tight">{list.length} <span className="text-base font-bold">envelopes</span></div>
+            <div className="text-[34px] font-extrabold leading-tight tracking-tight">{list.length} <span className="text-base font-bold">documents</span></div>
             <div className="mt-3 grid grid-cols-3 gap-2.5">
               <StatTile tone="navy" label="Waiting" value={count('sent')} />
               <StatTile tone="lime" label="Completed" value={count('completed')} />
@@ -81,8 +81,8 @@ export default function EnvelopesPage() {
           </div>
           <div className="rounded-[24px] border border-line/70 bg-panel p-5 shadow-card">
             <div className="text-[15px] font-extrabold tracking-tight">Activity this week</div>
-            <div className="text-[13px] text-muted">Envelopes created or updated per day</div>
-            <Sparkline values={dailyCounts(list.map((e) => e.updatedAt))} height={86} className="mt-2" label="Envelope activity this week" />
+            <div className="text-[13px] text-muted">Documents created or updated per day</div>
+            <Sparkline values={dailyCounts(list.map((e) => e.updatedAt))} height={86} className="mt-2" label="Document activity this week" />
           </div>
         </div>
       )}
@@ -97,15 +97,15 @@ export default function EnvelopesPage() {
           ))}
         </div>
         <div className="relative ml-auto w-72">
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title or recipient" className="pr-11" aria-label="Search envelopes" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title or recipient" className="pr-11" aria-label="Search documents" />
           <Search className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-orange" />
         </div>
       </div>
 
       {list && !shown.length ? (
-        <Empty icon={<Send className="size-8" />} title={list.length ? 'Nothing here' : 'No envelopes yet'}
+        <Empty icon={<Send className="size-8" />} title={list.length ? 'Nothing here' : 'No documents yet'}
           text={list.length ? 'Try another tab or search.' : 'Send a document for signature by email. Signers use the free SignKit app.'}
-          action={!list.length && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New envelope</Button>} />
+          action={!list.length && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New document</Button>} />
       ) : (
         <div className="flex flex-col gap-2.5">
           {(list ? shown : []).map((e) => {

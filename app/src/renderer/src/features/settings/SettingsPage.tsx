@@ -55,7 +55,7 @@ function ProfilePanel() {
     <Card className="max-w-xl p-6">
       <div className="grid gap-4">
         <Field label="Full name"><Input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></Field>
-        <Field label="Email" hint="Used as the sender on envelopes and in the audit trail.">
+        <Field label="Email" hint="Used as the sender on documents and in the audit trail.">
           <Input type="email" value={p.email} onChange={(e) => setP({ ...p, email: e.target.value })} />
         </Field>
         <Field label="Initials"><Input value={p.initials} maxLength={4} onChange={(e) => setP({ ...p, initials: e.target.value })} /></Field>
@@ -184,7 +184,7 @@ function AboutPanel() {
       <h3 className="mb-2 font-semibold">How SignKit protects your documents</h3>
       <ul className="list-disc space-y-1.5 pl-5 text-muted">
         <li>All PDF tools run on this computer. Files are never uploaded anywhere.</li>
-        <li>Envelopes, signatures, audit trails and email passwords are stored in an AES-256-GCM encrypted vault. The key is protected by your operating system's keychain.</li>
+        <li>Documents, signatures, audit trails and email passwords are stored in an AES-256-GCM encrypted vault. The key is protected by your operating system's keychain.</li>
         <li>Network traffic is limited to your own mail account and, for signing links, end-to-end encrypted data served from this computer through a Cloudflare tunnel.</li>
         <li>Completed documents are sealed with a PAdES digital signature so any later change is detectable.</li>
       </ul>

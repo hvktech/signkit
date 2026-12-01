@@ -213,9 +213,9 @@ const methodLabel = (m: string): string => ({ 'email-link': 'Email link', 'acces
 
 /** Validate a decrypted web reply and merge it like a .signkit reply. Returns the updated envelope. */
 async function importWebReply(env: Envelope, sess: relay.WebSession, reply: relay.ReplyPayload): Promise<Envelope> {
-  if (reply.envelopeId !== env.id) throw new Error('Reply belongs to a different envelope')
+  if (reply.envelopeId !== env.id) throw new Error('Reply belongs to a different document')
   if (reply.recipientId !== sess.recipientId) throw new Error('Reply recipient does not match the link')
-  if (env.status !== 'sent') throw new Error(`This envelope is already ${env.status}`)
+  if (env.status !== 'sent') throw new Error(`This document is already ${env.status}`)
   const mine = env.recipients.find((r) => r.id === reply.recipientId)
   if (!mine) throw new Error('Unknown recipient in reply')
   if (mine.status === 'signed' || mine.status === 'declined') throw new Error(`${mine.name} already responded`)
@@ -278,7 +278,7 @@ async function recordOpened(envId: string, s: relay.WebSession): Promise<void> {
 /** A signer submitted a reply through the local signing server. */
 async function receiveWebReply(envId: string, s: relay.WebSession, reply: relay.ReplyPayload): Promise<void> {
   const env = await store.getEnvelope(envId)
-  if (!env) throw new Error('This envelope no longer exists')
+  if (!env) throw new Error('This document no longer exists')
   const updated = await importWebReply(env, s, reply)
   // Seal, email the next group or distribute the final copy in the background, so the
   // signer's browser gets its confirmation right away instead of waiting on SMTP.
@@ -312,7 +312,7 @@ async function advanceOrComplete(env: Envelope): Promise<Envelope> {
     env.status = 'declined'
     env.completedAt = new Date().toISOString()
     const d = env.recipients.find((r) => r.status === 'declined')!
-    await store.appendAudit(env.id, 'declined', who(d), d.declineReason ? `Envelope declined: ${d.declineReason}` : 'Envelope declined')
+    await store.appendAudit(env.id, 'declined', who(d), d.declineReason ? `Document declined: ${d.declineReason}` : 'Document declined')
     await store.saveEnvelope(env)
     await keepCertificate(env, '')
     await relay.revokeAll(env.id)
@@ -371,9 +371,9 @@ async function importReplyData(data: Uint8Array, via: 'file' | 'mail' | 'host'):
   const { manifest, pdf } = await parsePackage(data)
   const incoming = manifest.envelope
   const env = await store.getEnvelope(incoming.id)
-  if (!env) throw new Error('This reply belongs to an envelope that is not on this computer')
+  if (!env) throw new Error('This reply belongs to a document that is not on this computer')
   if (sha256(pdf) !== env.originalHash) throw new Error('The document in this reply does not match the original')
-  if (env.status !== 'sent') throw new Error(`This envelope is already ${env.status}`)
+  if (env.status !== 'sent') throw new Error(`This document is already ${env.status}`)
   const rid = manifest.forRecipientId
   const mine = env.recipients.find((r) => r.id === rid)
   const theirs = incoming.recipients.find((r) => r.id === rid)
@@ -475,8 +475,14 @@ export async function startSigningService(): Promise<void> {
 
 /** Whether any envelope is waiting on a web signer (used by the tray and the auto-start). */
 export async function hasWaitingLinks(): Promise<boolean> {
-  const waiting = (await store.listEnvelopes()).filter((e) => e.status === 'sent' && !e.isTemplate).map((e) => e.id)
-  return relay.anyWaiting(waiting)
+  return (await waitingLinkCount()) > 0
+}
+/** Number of sent documents that still have signers waiting on an email link. */
+export async function waitingLinkCount(): Promise<number> {
+  let n = 0
+  for (const e of (await store.listEnvelopes()).filter((e) => e.status === 'sent' && !e.isTemplate))
+    if (await relay.anyWaiting([e.id])) n++
+  return n
 }
 
 // ---- Building a recipient's response (received packages and in-person signing) ----
@@ -563,7 +569,7 @@ async function historyAudit(kind: HKind, id: string): Promise<{ title: string; a
     return { title: r.rec.title, audit: r.audit, finalHash: r.rec.finalHash }
   }
   const env = await store.getEnvelope(id)
-  if (!env) throw new Error('Envelope not found')
+  if (!env) throw new Error('Document not found')
   return { title: env.title, audit: await store.getAudit(id), env, finalHash: env.status === 'completed' ? env.currentHash : '' }
 }
 
@@ -574,7 +580,7 @@ async function historyDoc(kind: HKind, id: string, which: 'final' | 'certificate
     return r.pdf
   }
   const env = await store.getEnvelope(id)
-  if (!env) throw new Error('Envelope not found')
+  if (!env) throw new Error('Document not found')
   if (which === 'certificate') {
     const c = await store.getCertificate(id)
     if (c) return c
@@ -608,7 +614,7 @@ export function registerEsignIpc(): void {
 
   h('getEnvelope', async (id: string) => {
     const envelope = await store.getEnvelope(id)
-    if (!envelope) throw new Error('Envelope not found')
+    if (!envelope) throw new Error('Document not found')
     const audit = await store.getAudit(id)
     return { envelope, audit, chainValid: store.verifyChain(audit), hasFinal: !!(await store.getFinal(id)) }
   })
@@ -631,7 +637,7 @@ export function registerEsignIpc(): void {
       env.currentHash = env.originalHash
     }
     await store.saveEnvelope(env)
-    if (!existing) await store.appendAudit(env.id, 'created', senderWho(env), `Envelope "${env.title}" created`, env.originalHash)
+    if (!existing) await store.appendAudit(env.id, 'created', senderWho(env), `Document "${env.title}" created`, env.originalHash)
     return env
   })
 
@@ -639,8 +645,8 @@ export function registerEsignIpc(): void {
 
   h('send', async (id: string) => {
     const env = await store.getEnvelope(id)
-    if (!env) throw new Error('Envelope not found')
-    if (env.status !== 'draft') throw new Error('Envelope was already sent')
+    if (!env) throw new Error('Document not found')
+    if (env.status !== 'draft') throw new Error('Document was already sent')
     if (!env.recipients.some(isActor)) throw new Error('Add at least one signer')
     for (const r of env.recipients.filter((x) => needsFields(x.role)))
       if (!env.fields.some((f) => f.recipientId === r.id)) throw new Error(`${r.name} has no fields to fill`)
@@ -669,13 +675,13 @@ export function registerEsignIpc(): void {
 
   h('remind', async (id: string) => {
     const env = await store.getEnvelope(id)
-    if (!env || env.status !== 'sent') throw new Error('Only sent envelopes can be reminded')
+    if (!env || env.status !== 'sent') throw new Error('Only sent documents can be reminded')
     return remindNow(env, false)
   })
 
   h('resend', async (id: string, recipientId?: string) => {
     const env = await store.getEnvelope(id)
-    if (!env || env.status !== 'sent') throw new Error('Only sent envelopes can be resent')
+    if (!env || env.status !== 'sent') throw new Error('Only sent documents can be resent')
     const pdf = await store.getDocument(id)
     const targets = currentGroup(env).filter((r) => r.role !== 'in-person' && (!recipientId || r.id === recipientId))
     if (!targets.length) throw new Error('Nobody is waiting for an email right now')
@@ -688,7 +694,7 @@ export function registerEsignIpc(): void {
 
   h('correct', async (id: string, patch: { recipients: { id: string; name: string; email: string }[]; expiresAt?: string | null; reminderDays?: number | null }) => {
     const env = await store.getEnvelope(id)
-    if (!env || env.status !== 'sent') throw new Error('Only envelopes that are out for signature can be corrected')
+    if (!env || env.status !== 'sent') throw new Error('Only documents that are out for signature can be corrected')
     const changes: string[] = []
     const changed = new Set<string>()
     for (const p of patch.recipients) {
@@ -731,8 +737,8 @@ export function registerEsignIpc(): void {
 
   h('void', async (id: string, reason?: string) => {
     const env = await store.getEnvelope(id)
-    if (!env) throw new Error('Envelope not found')
-    if (env.status !== 'sent') throw new Error(`This envelope is ${env.status} and cannot be voided`)
+    if (!env) throw new Error('Document not found')
+    if (env.status !== 'sent') throw new Error(`This document is ${env.status} and cannot be voided`)
     const notify = env.recipients.filter((r) => r.status !== 'pending' && r.role !== 'in-person' && r.email).map((r) => r.email)
     env.status = 'voided'
     env.voidReason = reason || undefined
@@ -747,7 +753,7 @@ export function registerEsignIpc(): void {
           to: notify,
           subject: subjectOf(env),
           text: `${env.senderName} voided "${env.title}". No action is needed.${reason ? `\nReason: ${reason}` : ''}`,
-          html: mailHtml(`"${env.title}" was voided`, [`${esc(env.senderName)} cancelled this envelope. No further action is needed.`, ...(reason ? [`Reason: ${esc(reason)}`] : [])])
+          html: mailHtml(`"${env.title}" was voided`, [`${esc(env.senderName)} cancelled this document. No further action is needed.`, ...(reason ? [`Reason: ${esc(reason)}`] : [])])
         })
         await store.appendAudit(id, 'sent', 'system', `Void notice emailed to ${notify.join(', ')}`)
       } catch (e) {
@@ -844,7 +850,7 @@ export function registerEsignIpc(): void {
   // ---- In-person (host) signing on the sender's computer ----
   h('hostPackage', async (id: string, recipientId: string) => {
     const env = await store.getEnvelope(id)
-    if (!env || env.status !== 'sent') throw new Error('This envelope is not out for signature')
+    if (!env || env.status !== 'sent') throw new Error('This document is not out for signature')
     const r = env.recipients.find((x) => x.id === recipientId)
     if (!r || r.role !== 'in-person') throw new Error('Not an in-person signer')
     if (!currentGroup(env).some((x) => x.id === r.id)) throw new Error(`It is not ${r.name}'s turn yet`)
@@ -857,7 +863,7 @@ export function registerEsignIpc(): void {
   })
   h('hostSubmit', async (args: SubmitArgs) => {
     const env = await store.getEnvelope(args.manifest.envelope.id)
-    if (!env) throw new Error('Envelope not found')
+    if (!env) throw new Error('Document not found')
     const { pkg } = await buildReply(args, { codeVerified: true, host: senderWho(env) })
     return importReplyData(pkg, 'host')
   })
@@ -938,7 +944,7 @@ export function registerEsignIpc(): void {
   h('deleteHistory', async (kind: HKind, id: string) => {
     if (kind === 'self-sign') return store.deleteSelfSign(id)
     const env = await store.getEnvelope(id)
-    if (env && !FINISHED.has(env.status)) throw new Error('Only finished envelopes can be deleted from history')
+    if (env && !FINISHED.has(env.status)) throw new Error('Only finished documents can be deleted from history')
     return store.deleteEnvelope(id)
   })
 

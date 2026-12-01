@@ -35,7 +35,7 @@ async function rawSettings(): Promise<StoredSettings> {
     attachPdf: !!s.attachPdf,
     autoStart: s.autoStart !== false,
     keepInTray: s.keepInTray !== false,
-    openAtLogin: !!s.openAtLogin,
+    openAtLogin: s.openAtLogin !== false,
     namedHostname: s.namedHostname ?? '',
     port: typeof s.port === 'number' ? s.port : 0,
     lastHost: s.lastHost

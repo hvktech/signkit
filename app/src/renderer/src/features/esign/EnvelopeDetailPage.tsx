@@ -143,7 +143,7 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
           <Card className="p-5 text-[13px]">
             <h3 className="mb-2 text-sm font-semibold">Details</h3>
             <dl className="grid grid-cols-[90px_1fr] gap-y-1.5">
-              <dt className="text-muted">Envelope</dt><dd className="truncate font-mono text-xs leading-5">{env.id}</dd>
+              <dt className="text-muted">Document</dt><dd className="truncate font-mono text-xs leading-5">{env.id}</dd>
               <dt className="text-muted">From</dt><dd className="truncate">{env.senderName} · {env.senderEmail}</dd>
               {env.expiresAt && <><dt className="text-muted">Expires</dt><dd>{fmtDate(env.expiresAt)}</dd></>}
               {env.reminderDays ? <><dt className="text-muted">Reminders</dt><dd>Every {env.reminderDays} day{env.reminderDays > 1 ? 's' : ''}{env.lastReminderAt ? ` · last ${fmtDate(env.lastReminderAt)}` : ''}</dd></> : null}
@@ -196,13 +196,13 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
         </div>
       </div>
 
-      <Modal open={voidOpen} onClose={() => setVoidOpen(false)} title="Void envelope"
+      <Modal open={voidOpen} onClose={() => setVoidOpen(false)} title="Void document"
         footer={<><Button variant="ghost" onClick={() => setVoidOpen(false)}>Cancel</Button>
-          <Button variant="danger" loading={busy === 'void'} onClick={() => act('void', async () => { await invoke('void', id, reason); setVoidOpen(false) }, 'Envelope voided')}>Void envelope</Button></>}>
+          <Button variant="danger" loading={busy === 'void'} onClick={() => act('void', async () => { await invoke('void', id, reason); setVoidOpen(false) }, 'Document voided')}>Void document</Button></>}>
         <p className="mb-3 text-sm text-muted">Recipients who already received it are emailed that no action is needed, with your reason. This can’t be undone.</p>
         <FormField label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></FormField>
       </Modal>
-      <Modal open={!!correct} onClose={() => setCorrect(null)} title="Correct envelope" width={600}
+      <Modal open={!!correct} onClose={() => setCorrect(null)} title="Correct document" width={600}
         footer={<><Button variant="ghost" onClick={() => setCorrect(null)}>Cancel</Button>
           <Button variant="primary" loading={busy === 'correct'} onClick={() => correct && act('correct', async () => {
             await invoke('correct', id, {
@@ -211,7 +211,7 @@ export default function EnvelopeDetailPage({ id }: { id: string }) {
               reminderDays: correct.reminderDays || null
             })
             setCorrect(null)
-          }, 'Envelope corrected')}>Save and resend</Button></>}>
+          }, 'Document corrected')}>Save and resend</Button></>}>
         {correct && (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-muted">Fix a name or email, or change the expiry. People who are waiting get a fresh copy; anyone who already finished is not affected.</p>

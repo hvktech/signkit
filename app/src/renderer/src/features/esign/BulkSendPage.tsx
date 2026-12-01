@@ -109,7 +109,7 @@ export default function BulkSendPage({ templateId }: { templateId?: string }) {
     }
     setRunning(false)
     const sent = list.filter((r) => r.state === 'sent').length
-    if (sent === list.length) toast.ok(`Sent ${sent} envelope${sent === 1 ? '' : 's'}`)
+    if (sent === list.length) toast.ok(`Sent ${sent} document${sent === 1 ? '' : 's'}`)
     else toast.error(`${list.length - sent} of ${list.length} failed. See the results below.`)
   }
 
@@ -123,11 +123,11 @@ export default function BulkSendPage({ templateId }: { templateId?: string }) {
   const done = results.filter((r) => r.state === 'sent' || r.state === 'failed').length
   return (
     <div className="mx-auto max-w-[1180px]">
-      <PageHeader title="Bulk send" subtitle="Send a template to many people at once. Each row in the CSV gets its own envelope."
+      <PageHeader title="Bulk send" subtitle="Send a template to many people at once. Each row in the CSV gets its own document."
         actions={<Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => go({ name: 'templates' })}>Templates</Button>} />
       {templates && !templates.length ? (
-        <Empty icon={<Users className="size-8" />} title="You need a template first" text="Prepare an envelope and choose “Save as template” on the last step."
-          action={<Button variant="primary" onClick={() => go({ name: 'envelope-new' })}>New envelope</Button>} />
+        <Empty icon={<Users className="size-8" />} title="You need a template first" text="Prepare a document and choose “Save as template” on the last step."
+          action={<Button variant="primary" onClick={() => go({ name: 'envelope-new' })}>New document</Button>} />
       ) : (
         <div className="grid grid-cols-[1fr_1.4fr] gap-6">
           <div className="flex flex-col gap-4">
@@ -165,7 +165,7 @@ export default function BulkSendPage({ templateId }: { templateId?: string }) {
               )}
             </Card>
             <Button variant="primary" size="lg" icon={<Send className="size-5" />} loading={running} disabled={!csv || !tpl || problems.length > 0 || running}
-              onClick={run}>{csv ? `Send ${csv.rows.length} envelope${csv.rows.length === 1 ? '' : 's'}` : 'Send'}</Button>
+              onClick={run}>{csv ? `Send ${csv.rows.length} document${csv.rows.length === 1 ? '' : 's'}` : 'Send'}</Button>
           </div>
 
           <Card className="overflow-hidden">
@@ -177,7 +177,7 @@ export default function BulkSendPage({ templateId }: { templateId?: string }) {
               <div className="h-1 bg-sunken"><div className="h-full bg-accent transition-all" style={{ width: `${(done / results.length) * 100}%` }} /></div>
             )}
             {!csv ? (
-              <div className="p-10 text-center text-sm text-muted">Add a CSV to see who will receive an envelope.</div>
+              <div className="p-10 text-center text-sm text-muted">Add a CSV to see who will receive a document.</div>
             ) : (
               <div className="max-h-[60vh] overflow-auto">
                 <table className="w-full text-[13px]">

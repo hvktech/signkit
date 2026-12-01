@@ -18,11 +18,11 @@ export default function TemplatesPage() {
       <PageHeader title="Templates" subtitle="Reuse documents you send often, with fields already placed."
         actions={<>
           <Button icon={<Users className="size-4" />} onClick={() => go({ name: 'bulk-send' })}>Bulk send</Button>
-          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New envelope</Button>
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => go({ name: 'envelope-new' })}>New document</Button>
         </>} />
       {list && !list.length ? (
         <Empty icon={<LayoutTemplate className="size-8" />} title="No templates yet"
-          text="While preparing an envelope, choose “Save as template” on the last step." />
+          text="While preparing a document, choose “Save as template” on the last step." />
       ) : (
         <div className="grid grid-cols-3 gap-4">
           {(list ?? []).map((t) => (
@@ -47,7 +47,7 @@ export default function TemplatesPage() {
       <Modal open={!!del} onClose={() => setDel(null)} title="Delete template"
         footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button>
           <Button variant="danger" onClick={async () => { try { await invoke('deleteTemplate', del!.id); setDel(null); load() } catch (e) { toast.error(e) } }}>Delete</Button></>}>
-        <p className="text-sm text-muted">Delete “{del?.title}”? Envelopes already sent are not affected.</p>
+        <p className="text-sm text-muted">Delete “{del?.title}”? Documents already sent are not affected.</p>
       </Modal>
     </div>
   )
