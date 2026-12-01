@@ -21,7 +21,7 @@ function Code({ children }: { children: string }) {
   )
 }
 
-function Step({ n, children, link }: { n: number; children: React.ReactNode; link?: { label: string; url: string } }) {
+export function Step({ n, children, link }: { n: number; children: React.ReactNode; link?: { label: string; url: string } }) {
   return (
     <li className="flex gap-3">
       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{n}</span>

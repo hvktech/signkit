@@ -6,7 +6,8 @@ import {
 } from 'lucide-react'
 import type { MailAccount } from '@shared/types'
 import { Button, Input, Field, Card, Badge, Modal, Empty, Select, toast, cx } from '../../components/ui'
-import { OAuthSetup, providerName } from './OAuthSetup'
+import { OAuthSetup, providerName, Step } from './OAuthSetup'
+import { PASSWORD_GUIDES } from './passwordSteps'
 
 type Account = MailAccount & { needsReconnect?: boolean }
 
@@ -407,6 +408,19 @@ function AddAccountModal({
               onSignIn={(id, secret) => { void doOAuth(id, secret) }}
             />
           ) : <>
+          {PASSWORD_GUIDES[preset.key] ? (
+            <div className="rounded-xl border border-line bg-sunken/60 p-4">
+              <div className="mb-3 flex items-center gap-2.5">
+                <Logo preset={preset} size={24} />
+                <div className="text-[13px] font-semibold text-ink">{PASSWORD_GUIDES[preset.key].title}</div>
+              </div>
+              <ol className="flex flex-col gap-2.5">
+                {PASSWORD_GUIDES[preset.key].steps.map((st, i) => (
+                  <Step key={i} n={i + 1} link={st.link}><RichText text={st.text} /></Step>
+                ))}
+              </ol>
+            </div>
+          ) : (
           <div className="flex items-start gap-3 rounded-lg bg-sunken px-3 py-2.5">
             <Logo preset={preset} size={28} />
             <div className="flex-1 text-[13px] text-muted">
@@ -421,6 +435,7 @@ function AddAccountModal({
               )}
             </div>
           </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Your name" hint="Shown as the sender">
@@ -506,4 +521,12 @@ function ServerRow({ label, value, onChange }: { label: string; value: Server; o
       </Field>
     </div>
   )
+}
+
+/** Renders **bold** and `code` from guide text. */
+function RichText({ text }: { text: string }): React.ReactElement {
+  return <>{text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((p, i) =>
+    p.startsWith('**') ? <b key={i} className="text-ink">{p.slice(2, -2)}</b>
+      : p.startsWith('`') ? <code key={i} className="rounded bg-panel px-1 py-0.5 font-mono text-[12px] text-ink">{p.slice(1, -1)}</code>
+      : p)}</>
 }
