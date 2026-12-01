@@ -7,7 +7,9 @@
 **E-signatures and PDF tools that run entirely on your own PC.**
 Send documents for signature from your own email account. Signers sign in their browser from a link, with nothing to install. No subscription, no cloud account, no third-party server holding your documents.
 
-[**â¬‡ Download for Windows**](https://github.com/hvktech/signkit/releases/latest) Â· [Features](#features) Â· [How signing works](#how-signing-works) Â· [Build from source](#build-from-source)
+<a href="https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.0.0.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-ff7a1a?style=for-the-badge&logo=windows&logoColor=white" alt="Download the Windows installer" /></a>
+
+[Releases](https://github.com/hvktech/signkit/releases) · [Features](#features) · [How signing works](#how-signing-works) · [Build from source](#build-from-source)
 
 <img src="docs/screenshots/home-light.png" alt="SignKit home screen" width="900" />
 
@@ -15,9 +17,17 @@ Send documents for signature from your own email account. Signers sign in their 
 
 ---
 
+## Download
+
+| | |
+|---|---|
+| **Windows installer** | [SignKit-Setup-1.0.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.0.0.exe) |
+| **Version** | 1.0.0 ([release notes](https://github.com/hvktech/signkit/releases/tag/v1.0.0)) |
+| **Requirements** | Windows 10 or 11, 64-bit |
+
 ## Features
 
-### âœï¸ Send for signature
+### ✍️ Send for signature
 - **Sign from an email link.** Signers open a secure link and sign in any browser, on desktop or phone. They don't need an account or an app.
 - **Multiple signers and roles.** You can have signers, approvers and CC recipients, sent in order or all at once.
 - **Smart fields.** Signature, initials, date, text, checkbox, radio, number, formulas and attachments, with validation and conditional fields.
@@ -27,14 +37,14 @@ Send documents for signature from your own email account. Signers sign in their 
 - **Signer identity.** Signers confirm they are the named person, and every step is logged in a tamper-evident audit trail.
 - **History.** Keeps sealed signed copies and certificates until you delete them.
 
-### ðŸ“„ PDF tools (all offline)
-Merge, split, organize, rotate, compress, flatten, optimize for web, repair, PDF/A prep, images â†” PDF, Office â†’ PDF, OCR, protect, unlock, redact, edit metadata, and more.
+### 📄 PDF tools (all offline)
+Merge, split, organize, rotate, compress, flatten, optimize for web, repair, PDF/A prep, images ↔ PDF, Office → PDF, OCR, protect, unlock, redact, edit metadata, and more.
 
-### ðŸ“§ Your own email
+### 📧 Your own email
 - Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail, Proton (via Bridge), Microsoft 365, Google Workspace, any SMTP server, and free relays such as Brevo, SMTP2GO, Mailjet and Resend.
 - **Sign in with Google or Microsoft**, or use an app password. The app includes step-by-step setup guides for every provider.
 
-### ðŸ”’ Private by design
+### 🔒 Private by design
 - Everything is stored in an **AES-256-GCM encrypted vault**. The key is protected by Windows.
 - Signing pages are **end-to-end encrypted**. The decryption key travels only in the link's `#fragment`, which is never sent to any server.
 - Colorful light and dark themes.
@@ -52,10 +62,10 @@ Merge, split, organize, rotate, compress, flatten, optimize for web, repair, PDF
 
 ```
  You (SignKit on your PC)                         Signer (any browser)
- â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”   email with link   â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
- â”‚ local signing server â”‚ â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¶ â”‚  https://â€¦.trycloud  â”‚
- â”‚  + Cloudflare tunnel â”‚ â—€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ â”‚  flare.com/#key      â”‚
- â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜  encrypted reply    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+ ┌──────────────────────┐   email with link   ┌──────────────────────┐
+ │ local signing server │ ──────────────────▶ │  https://….trycloud  │
+ │  + Cloudflare tunnel │ ◀────────────────── │  flare.com/#key      │
+ └──────────────────────┘  encrypted reply    └──────────────────────┘
 ```
 
 1. SignKit runs a small signing server on your PC and exposes it through a free **Cloudflare Quick Tunnel**. You don't need an account or any setup.
@@ -66,9 +76,9 @@ SignKit starts with Windows and runs quietly in the tray, so links keep working.
 
 ## Install
 
-1. Download **SignKit-Setup-1.0.0.exe** from the [latest release](https://github.com/hvktech/signkit/releases/latest).
-2. Run it. The installer isn't code-signed yet, so Windows SmartScreen may show a warning. Click **More info â†’ Run anyway**.
-3. Add your email account in **Settings â†’ Email** and send your first document.
+1. Download **[SignKit-Setup-1.0.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.0.0.exe)**.
+2. Run it. The installer isn't code-signed yet, so Windows SmartScreen may show a warning. Click **More info → Run anyway**.
+3. Add your email account in **Settings → Email** and send your first document.
 
 ## Build from source
 
@@ -87,4 +97,3 @@ Tech stack: Electron, React, TypeScript, Tailwind CSS, pdf-lib, PDF.js, nodemail
 ## License
 
 All rights reserved unless a license file is added.
-
