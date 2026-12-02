@@ -7,6 +7,7 @@ import { registerConvertIpc } from './ipc/convert'
 import { registerEsignIpc, hasWaitingLinks, waitingLinkCount } from './ipc/esign'
 import { getSigningSettings, shutdownLinks } from './esign/links'
 import { registerMailIpc } from './ipc/mail'
+import { startDropzone, stopDropzone, dropzoneActive } from './desktop/dropzone'
 import type { Profile } from '@shared/types'
 
 let win: BrowserWindow | null = null
@@ -66,7 +67,7 @@ function createWindow(): void {
     e.preventDefault()
     void (async () => {
       let keep = false
-      try { keep = (await getSigningSettings()).keepInTray && (await hasWaitingLinks()) } catch { /* close normally */ }
+      try { keep = (await getSigningSettings()).keepInTray && (dropzoneActive() || (await hasWaitingLinks())) } catch { /* close normally */ }
       if (keep) { ensureTray(); win?.hide() }
       else { canClose = true; win?.close() }
     })()
@@ -190,6 +191,14 @@ app.whenReady().then(async () => {
   // Start with Windows (on by default) so links come back after a restart.
   if (app.isPackaged) void getSigningSettings().then((st) => app.setLoginItemSettings({ openAtLogin: st.openAtLogin, args: ['--hidden'] })).catch(() => {})
   void refreshWaiting()
+  // Desktop drop shortcut (Shift-drag radial and floating bubble)
+  void startDropzone({
+    openMain: (route) => {
+      showWindow()
+      const send = (): void => win?.webContents.send('app:route', route)
+      if (win?.webContents.isLoading()) win.webContents.once('did-finish-load', send); else send()
+    }
+  }).then(() => { if (dropzoneActive()) ensureTray() }).catch((e) => console.error('dropzone', e))
   setInterval(() => void refreshWaiting(), 60_000)
   const file = process.argv.find((a) => a.endsWith('.signkit'))
   if (file) win?.webContents.once('did-finish-load', () => win?.webContents.send('app:openFile', file))
@@ -204,5 +213,6 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   cleaned = true
   // stop cloudflared and the local server so nothing is left running
+  stopDropzone()
   void shutdownLinks().finally(() => { tray?.destroy(); tray = null; app.quit() })
 })

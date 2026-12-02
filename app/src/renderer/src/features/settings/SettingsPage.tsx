@@ -36,7 +36,7 @@ export default function SettingsPage({ tab = 'profile' }: { tab?: Tab }) {
       </div>
       {tab === 'profile' && <ProfilePanel />}
       {tab === 'mail' && <MailAccountsPanel />}
-      {tab === 'signing' && <SigningLinkPanel />}
+      {tab === 'signing' && <div className="flex flex-col gap-5"><SigningLinkPanel /><DesktopShortcutPanel /></div>}
       {tab === 'certificate' && <CertificatePanel />}
       {tab === 'about' && <AboutPanel />}
     </div>
@@ -193,6 +193,27 @@ function AboutPanel() {
           Version {info.version}<br />Data folder: {info.dataDir}
         </div>
       )}
+    </Card>
+  )
+}
+
+function DesktopShortcutPanel() {
+  const [d, setD] = useState<{ shiftDrag: boolean; bubble: boolean } | null>(null)
+  useEffect(() => { window.api.invoke<{ shiftDrag: boolean; bubble: boolean }>('desktop:getSettings').then(setD).catch(() => {}) }, [])
+  if (!d) return null
+  const patch = async (p: Partial<typeof d>): Promise<void> => {
+    try { setD(await window.api.invoke('desktop:setSettings', p)) } catch (e) { toast.error(e) }
+  }
+  return (
+    <Card className="max-w-2xl p-6">
+      <h3 className="text-base font-bold">Desktop drop shortcut</h3>
+      <p className="mb-4 mt-1 text-sm text-muted">Convert files, run PDF tools or send for e-sign straight from File Explorer or the desktop. Results are saved next to the original file.</p>
+      <div className="flex flex-col gap-4">
+        <Toggle checked={d.shiftDrag} onChange={(v) => void patch({ shiftDrag: v })} label="Shift-drag radial menu"
+          hint="Start dragging any file, press Shift, and drop it on a slice of the menu that appears under the cursor." />
+        <Toggle checked={d.bubble} onChange={(v) => void patch({ bubble: v })} label="Floating drop bubble"
+          hint="A small SignKit bubble at the right edge of the screen. Drag files onto it to open the menu. Click it to open SignKit." />
+      </div>
     </Card>
   )
 }

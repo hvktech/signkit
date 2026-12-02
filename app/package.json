@@ -1,7 +1,7 @@
 {
   "name": "signkit",
   "productName": "SignKit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline, private e-signature and PDF toolkit",
   "main": "out/main/index.js",
   "author": "SignKit",
@@ -35,6 +35,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tesseract.js": "^7.0.0",
+    "uiohook-napi": "^1.5.5",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

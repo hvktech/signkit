@@ -113,3 +113,23 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+/* ---- Desktop drop shortcut (transparent windows) ---- */
+html.desk, html.desk body, html.desk #root { background: transparent !important; overflow: hidden; }
+.desk-radial { position: relative; transition: opacity .14s ease-out, transform .18s cubic-bezier(.2,.9,.3,1.3); transform-origin: center; }
+.desk-radial svg { display: block; }
+.desk-center { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-radius: 9999px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; pointer-events: auto; }
+.desk-toasts { position: fixed; inset: auto 0 0 0; display: flex; flex-direction: column; gap: 10px; padding: 4px; }
+.desk-toast { display: flex; gap: 12px; align-items: center; padding: 14px 14px 14px 12px; border-radius: 20px; color: #fff;
+  background: linear-gradient(135deg, rgba(122,58,140,.92), rgba(186,74,120,.9)); border: 1px solid rgba(255,255,255,.35);
+  box-shadow: 0 10px 30px rgba(27,36,64,.35), inset 0 1px 0 rgba(255,255,255,.35); animation: desk-in .22s cubic-bezier(.2,.9,.3,1.2); }
+.desk-toast-icon { display: grid; place-items: center; width: 52px; height: 52px; flex-shrink: 0; border-radius: 14px; background: linear-gradient(135deg, #ffb86b, #a77bff); }
+.desk-toast-icon.err { background: linear-gradient(135deg, #ff7a7a, #f2557a); }
+.desk-chip { border-radius: 9999px; background: rgba(255,255,255,.18); padding: 3px 10px; font-size: 11px; font-weight: 700; color: #fff; }
+.desk-chip:hover { background: rgba(255,255,255,.32); }
+.desk-spin { width: 26px; height: 26px; border-radius: 9999px; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: desk-rot .8s linear infinite; }
+.desk-bubble { width: 56px; height: 56px; margin: 4px; display: grid; place-items: center; border-radius: 9999px; color: #fff; cursor: pointer;
+  background: linear-gradient(135deg, #ff8a5c, #f2557a); border: 2px solid rgba(255,255,255,.7); box-shadow: 0 6px 18px rgba(242,85,122,.45); transition: transform .15s; }
+.desk-bubble:hover { transform: scale(1.08); }
+@keyframes desk-in { from { opacity: 0; transform: translateY(12px) scale(.96); } }
+@keyframes desk-rot { to { transform: rotate(360deg); } }

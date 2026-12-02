@@ -8,7 +8,7 @@ import HomePage from './features/home/HomePage'
 import { ToolsPage, ToolPage } from './features/tools/ToolsPage'
 import {
   SelfSignPage, EnvelopesPage, EnvelopeNewPage, EnvelopeDetailPage, SignPackagePage, TemplatesPage, VerifyPage,
-  HistoryPage, BulkSendPage
+  HistoryPage, BulkSendPage, setPendingFile
 } from './features/esign'
 import SettingsPage from './features/settings/SettingsPage'
 
@@ -53,6 +53,16 @@ export default function App() {
   // Opening a .signkit package (double-click / file association) jumps to the signing screen.
   useEffect(() => window.api.on('app:openFile', (path) => {
     if (String(path).endsWith('.signkit')) go({ name: 'sign-package', path: String(path) })
+  }), [go])
+
+  // Desktop radial: "E-sign" opens a new document with the dropped file
+  useEffect(() => window.api.on('app:route', (r) => {
+    const route = r as Route & { file?: { name: string; data: Uint8Array } }
+    if (route.name === 'envelope-new' && route.file) {
+      setPendingFile(route.file)
+      go({ name: 'home' })
+      setTimeout(() => go({ name: 'envelope-new' }), 0)
+    } else go(route)
   }), [go])
 
   const active = activeKey(route)

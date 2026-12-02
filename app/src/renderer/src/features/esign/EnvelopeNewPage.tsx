@@ -17,6 +17,9 @@ const STEPS = ['Document & recipients', 'Place fields', 'Review & send']
 
 /** Set by EnvelopeDetailPage before navigating here to continue editing a draft. */
 let pendingDraftId: string | null = null
+let pendingFile: { name: string; data: Uint8Array } | null = null
+/** A file handed over from the desktop radial; picked up when the page opens. */
+export function setPendingFile(f: { name: string; data: Uint8Array }): void { pendingFile = f }
 export function editDraft(id: string): void {
   pendingDraftId = id
 }
@@ -43,6 +46,12 @@ export default function EnvelopeNewPage({ templateId }: { templateId?: string })
   useEffect(() => {
     const draft = pendingDraftId
     pendingDraftId = null
+    const handed = pendingFile
+    pendingFile = null
+    if (handed) {
+      setPdf(new Uint8Array(handed.data)); setFileName(handed.name)
+      setEnv((e) => ({ ...e, title: e.title || handed.name.replace(/\.pdf$/i, '') }))
+    }
     ;(async () => {
       try {
         if (draft) {

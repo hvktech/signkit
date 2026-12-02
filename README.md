@@ -7,7 +7,7 @@
 **E-signatures and PDF tools that run entirely on your own PC.**
 Send documents for signature from your own email account. Signers sign in their browser from a link, with nothing to install. No subscription, no cloud account, no third-party server holding your documents.
 
-<a href="https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.0.0.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-ff7a1a?style=for-the-badge&logo=windows&logoColor=white" alt="Download the Windows installer" /></a>
+<a href="https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.1.0.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-ff7a1a?style=for-the-badge&logo=windows&logoColor=white" alt="Download the Windows installer" /></a>
 
 [Releases](https://github.com/hvktech/signkit/releases) · [Features](#features) · [How signing works](#how-signing-works) · [Build from source](#build-from-source)
 
@@ -21,8 +21,8 @@ Send documents for signature from your own email account. Signers sign in their 
 
 | | |
 |---|---|
-| **Windows installer** | [SignKit-Setup-1.0.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.0.0.exe) |
-| **Version** | 1.0.0 ([release notes](https://github.com/hvktech/signkit/releases/tag/v1.0.0)) |
+| **Windows installer** | [SignKit-Setup-1.1.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.1.0.exe) |
+| **Version** | 1.1.0 ([release notes](https://github.com/hvktech/signkit/releases/tag/v1.1.0)) |
 | **Requirements** | Windows 10 or 11, 64-bit |
 
 ## Features
@@ -43,6 +43,11 @@ Merge, split, organize, rotate, compress, flatten, optimize for web, repair, PDF
 ### 📧 Your own email
 - Gmail, Outlook, Yahoo, iCloud, Zoho, Fastmail, Proton (via Bridge), Microsoft 365, Google Workspace, any SMTP server, and free relays such as Brevo, SMTP2GO, Mailjet and Resend.
 - **Sign in with Google or Microsoft**, or use an app password. The app includes step-by-step setup guides for every provider.
+
+### 🖱️ Desktop drop shortcut
+- **Shift-drag radial menu.** Start dragging any file, press **Shift**, and drop it on a slice: e-sign, convert (PDF, PNG, JPG, WEBP), compress, merge, OCR, rotate or protect.
+- **Floating drop bubble** at the screen edge for the same menu without a shortcut.
+- Results are saved next to the original, and a toast offers **Open**, **Show in folder** and **Undo**.
 
 ### 🔒 Private by design
 - Everything is stored in an **AES-256-GCM encrypted vault**. The key is protected by Windows.
@@ -76,7 +81,7 @@ SignKit starts with Windows and runs quietly in the tray, so links keep working.
 
 ## Install
 
-1. Download **[SignKit-Setup-1.0.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.0.0.exe)**.
+1. Download **[SignKit-Setup-1.1.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.1.0.exe)**.
 2. Run it. The installer isn't code-signed yet, so Windows SmartScreen may show a warning. Click **More info → Run anyway**.
 3. Add your email account in **Settings → Email** and send your first document.
 
