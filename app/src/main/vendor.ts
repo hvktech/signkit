@@ -27,3 +27,12 @@ export function bundledCloudflared(): string | null {
 export function tessdataDir(): string {
   return vendorPath('tessdata')
 }
+
+export function bundledFfmpeg(): string | null {
+  const p = vendorPath('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+  return existsSync(p) ? p : null
+}
+
+export function modelPath(name: string): string {
+  return vendorPath('models', name)
+}

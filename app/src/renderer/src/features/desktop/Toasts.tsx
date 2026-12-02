@@ -26,11 +26,12 @@ export function Toasts(): React.ReactElement {
   }), [])
   useEffect(() => { if (!list.length) { api.send('toasts:interactive', false); api.send('toasts:empty') } }, [list.length])
 
-  const act = (t: Toast, kind: 'open' | 'folder' | 'undo'): void => {
+  const act = (t: Toast, kind: 'open' | 'folder' | 'undo' | 'copy'): void => {
     const p = t.paths ?? []
     if (!p.length) return
     if (kind === 'open') void api.invoke('quick:open', p[0])
     if (kind === 'folder') void api.invoke('shell:reveal', p[0])
+    if (kind === 'copy') void api.invoke('quick:copy', p).then(() => setList((l) => l.map((x) => (x.id === t.id ? { ...x, badge: 'Copied' } : x))))
     if (kind === 'undo') { void api.invoke('quick:undo', p); remove(t.id) }
   }
 
@@ -51,6 +52,7 @@ export function Toasts(): React.ReactElement {
               <div className="mt-2 flex gap-1.5">
                 <button className="desk-chip" onClick={() => act(t, 'open')}>Open</button>
                 <button className="desk-chip" onClick={() => act(t, 'folder')}>Show in folder</button>
+                <button className="desk-chip" onClick={() => act(t, 'copy')}>Copy</button>
                 <button className="desk-chip" onClick={() => act(t, 'undo')}>Undo</button>
               </div>
             )}
@@ -63,12 +65,35 @@ export function Toasts(): React.ReactElement {
 }
 
 export function Bubble(): React.ReactElement {
+  // Press and drag to move the bubble; a short press without moving opens SignKit.
+  const start = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const down = (e: React.PointerEvent): void => {
+    if (e.button !== 0) return
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    start.current = { x: e.screenX, y: e.screenY, moved: false }
+    api.send('bubble:dragstart')
+  }
+  const move = (e: React.PointerEvent): void => {
+    const s = start.current
+    if (!s) return
+    const dx = e.screenX - s.x, dy = e.screenY - s.y
+    if (!s.moved && Math.hypot(dx, dy) < 4) return
+    s.moved = true
+    api.send('bubble:move', { dx, dy })
+  }
+  const up = (): void => {
+    const s = start.current
+    start.current = null
+    if (!s) return
+    api.send('bubble:dragend')
+    if (!s.moved) api.send('bubble:click')
+  }
   return (
-    <div className="desk-bubble" title="Drop files on SignKit"
+    <div className="desk-bubble" title="Drop files on SignKit · drag to move"
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onDragEnter={(e) => { e.preventDefault(); api.send('bubble:dragenter') }}
-      onDragOver={(e) => e.preventDefault()}
-      onClick={() => api.send('bubble:click')}>
-      <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      onDragOver={(e) => e.preventDefault()}>
+      <svg viewBox="0 0 24 24" className="pointer-events-none size-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
       </svg>
     </div>

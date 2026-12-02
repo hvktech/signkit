@@ -5,6 +5,8 @@ import { useNav } from '@/lib/nav'
 import MailAccountsPanel from '../mail/MailAccountsPanel'
 import CertificatePanel from '../esign/CertificatePanel'
 import { tunnelLabel, useTunnel } from '../esign/tunnel'
+import { ACTIONS, DEFAULT_SLICES } from '../desktop/actions'
+import { DIAL_THEMES, DEFAULT_LOOK, DialPreview, type DialLook } from '../desktop/dialTheme'
 
 type Tab = 'profile' | 'mail' | 'certificate' | 'about' | 'signing'
 const TABS: { key: Tab; label: string }[] = [
@@ -198,11 +200,23 @@ function AboutPanel() {
 }
 
 function DesktopShortcutPanel() {
-  const [d, setD] = useState<{ shiftDrag: boolean; bubble: boolean } | null>(null)
-  useEffect(() => { window.api.invoke<{ shiftDrag: boolean; bubble: boolean }>('desktop:getSettings').then(setD).catch(() => {}) }, [])
+  type D = { shiftDrag: boolean; bubble: boolean; slices: string[]; look?: Partial<DialLook> }
+  const [d, setD] = useState<D | null>(null)
+  useEffect(() => { window.api.invoke<D>('desktop:getSettings').then(setD).catch(() => {}) }, [])
   if (!d) return null
-  const patch = async (p: Partial<typeof d>): Promise<void> => {
+  const patch = async (p: Partial<D>): Promise<void> => {
     try { setD(await window.api.invoke('desktop:setSettings', p)) } catch (e) { toast.error(e) }
+  }
+  const on = d.slices?.length ? d.slices : DEFAULT_SLICES
+  const look: DialLook = { ...DEFAULT_LOOK, ...(d.look ?? {}) }
+  const setLook = (p: Partial<DialLook>): void => { setD({ ...d, look: { ...look, ...p } }); void patch({ look: { ...look, ...p } }) }
+  const previewLabels = on.slice(0, 8).map((id) => ACTIONS.find((a) => a.id === id)?.label ?? '')
+  const off = ACTIONS.filter((a) => !on.includes(a.id))
+  const move = (i: number, by: number): void => {
+    const next = [...on]; const j = i + by
+    if (j < 0 || j >= next.length) return
+    ;[next[i], next[j]] = [next[j], next[i]]
+    void patch({ slices: next })
   }
   return (
     <Card className="max-w-2xl p-6">
@@ -213,6 +227,84 @@ function DesktopShortcutPanel() {
           hint="Start dragging any file, press Shift, and drop it on a slice of the menu that appears under the cursor." />
         <Toggle checked={d.bubble} onChange={(v) => void patch({ bubble: v })} label="Floating drop bubble"
           hint="A small SignKit bubble at the right edge of the screen. Drag files onto it to open the menu. Click it to open SignKit." />
+      </div>
+      <div className="mt-6">
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-bold">Dial look</h4>
+          <div className="flex gap-3">
+            <button className="text-xs font-semibold text-accent hover:underline" onClick={() => window.api.send('desktop:preview')}>Show on screen</button>
+            <button className="text-xs font-semibold text-accent hover:underline" onClick={() => setLook(DEFAULT_LOOK)}>Reset</button>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-start gap-5">
+          <div className="grid size-[208px] shrink-0 place-items-center rounded-2xl" style={{ background: 'linear-gradient(135deg,#7a3a8c,#ba4a78 55%,#ffb86b)' }}>
+            <DialPreview look={look} size={188} labels={previewLabels} />
+          </div>
+          <div className="flex min-w-[240px] flex-1 flex-col gap-4">
+            <div>
+              <div className="mb-1.5 text-xs font-semibold text-muted">Theme</div>
+              <div className="flex flex-wrap gap-2">
+                {DIAL_THEMES.map((t) => (
+                  <button key={t.id} onClick={() => setLook({ theme: t.id })} aria-pressed={look.theme === t.id}
+                    className={cx('flex flex-col items-center gap-1 rounded-xl border p-1.5 text-[11px] font-semibold', look.theme === t.id ? 'border-accent text-accent' : 'border-line text-muted hover:border-accent/50')}>
+                    <span className="grid size-11 place-items-center rounded-lg" style={{ background: 'linear-gradient(135deg,#7a3a8c,#ffb86b)' }}>
+                      <DialPreview look={{ ...look, theme: t.id }} size={40} />
+                    </span>
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="text-xs font-semibold text-muted">Size · {Math.round(look.scale * 100)}%
+              <input type="range" min={80} max={125} step={5} value={Math.round(look.scale * 100)} onChange={(e) => setLook({ scale: Number(e.target.value) / 100 })} className="mt-1 block w-full accent-[var(--color-accent)]" />
+            </label>
+            <label className="text-xs font-semibold text-muted">Glass · {Math.round(look.opacity * 100)}% solid
+              <input type="range" min={60} max={100} step={2} value={Math.round(look.opacity * 100)} onChange={(e) => setLook({ opacity: Number(e.target.value) / 100 })} className="mt-1 block w-full accent-[var(--color-accent)]" />
+            </label>
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <label className="flex items-center gap-2 font-semibold text-muted">
+                <input type="checkbox" checked={look.hints} onChange={(e) => setLook({ hints: e.target.checked })} /> Show hints in the centre
+              </label>
+              <span className="flex items-center gap-1 font-semibold text-muted">Labels
+                {(['upper', 'title'] as const).map((v) => (
+                  <button key={v} onClick={() => setLook({ labels: v })} className={cx('rounded-full px-2 py-0.5', look.labels === v ? 'bg-accent text-accent-ink' : 'bg-sunken')}>{v === 'upper' ? 'ABC' : 'Abc'}</button>
+                ))}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="mt-6">
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-bold">Menu slices</h4>
+          <button className="text-xs font-semibold text-accent hover:underline" onClick={() => void patch({ slices: [] })}>Reset</button>
+        </div>
+        <p className="mb-3 mt-0.5 text-xs text-muted">Shown clockwise from the top. Hold over a slice with a dot to pick quality, size or style. Drop on the centre to repeat the last action.</p>
+        <ol className="flex flex-col gap-1.5">
+          {on.map((id, i) => {
+            const a = ACTIONS.find((x) => x.id === id)
+            if (!a) return null
+            return (
+              <li key={id} className="flex items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-sm">
+                <span className="w-5 text-xs text-faint">{i + 1}</span>
+                <span className="w-24 font-bold">{a.label}</span>
+                <span className="flex-1 text-xs text-muted">{a.hint}{a.options ? ` · ${a.options.map((o) => o.label).join(' / ')}` : ''}</span>
+                <button className="rounded-md px-1.5 text-muted hover:bg-panel disabled:opacity-30" aria-label={`Move ${a.label} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button className="rounded-md px-1.5 text-muted hover:bg-panel disabled:opacity-30" aria-label={`Move ${a.label} down`} disabled={i === on.length - 1} onClick={() => move(i, 1)}>↓</button>
+                <button className="rounded-md px-1.5 text-muted hover:bg-panel disabled:opacity-30" aria-label={`Remove ${a.label}`} disabled={on.length <= 4} onClick={() => void patch({ slices: on.filter((x) => x !== id) })}>✕</button>
+              </li>
+            )
+          })}
+        </ol>
+        {off.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted">Add:</span>
+            {off.map((a) => (
+              <button key={a.id} disabled={on.length >= 16} onClick={() => void patch({ slices: [...on, a.id] })}
+                className="rounded-full border border-line px-2.5 py-1 text-xs font-semibold hover:border-accent hover:text-accent disabled:opacity-40">+ {a.label}</button>
+            ))}
+          </div>
+        )}
       </div>
     </Card>
   )

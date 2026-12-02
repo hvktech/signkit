@@ -11,8 +11,15 @@ import { ME_COLOR, invoke, newField, toU8, today } from './lib'
 
 const TYPES: FieldType[] = ['signature', 'initials', 'date', 'name', 'text', 'checkbox']
 
+let pendingSelfSign: { name: string; data: Uint8Array } | null = null
+/** A file handed over from the desktop radial ("Sign"); picked up when the page opens. */
+export function setPendingSelfSign(f: { name: string; data: Uint8Array }): void { pendingSelfSign = f }
+
 export default function SelfSignPage() {
-  const [file, setFile] = useState<{ name: string; data: Uint8Array } | null>(null)
+  const [file, setFile] = useState<{ name: string; data: Uint8Array } | null>(() => {
+    const f = pendingSelfSign; pendingSelfSign = null
+    return f ? { name: f.name, data: new Uint8Array(f.data) } : null
+  })
   const [fields, setFields] = useState<Field[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [armed, setArmed] = useState<FieldType | null>(null)

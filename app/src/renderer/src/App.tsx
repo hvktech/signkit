@@ -8,7 +8,7 @@ import HomePage from './features/home/HomePage'
 import { ToolsPage, ToolPage } from './features/tools/ToolsPage'
 import {
   SelfSignPage, EnvelopesPage, EnvelopeNewPage, EnvelopeDetailPage, SignPackagePage, TemplatesPage, VerifyPage,
-  HistoryPage, BulkSendPage, setPendingFile
+  HistoryPage, BulkSendPage, setPendingFile, setPendingSelfSign
 } from './features/esign'
 import SettingsPage from './features/settings/SettingsPage'
 
@@ -58,10 +58,11 @@ export default function App() {
   // Desktop radial: "E-sign" opens a new document with the dropped file
   useEffect(() => window.api.on('app:route', (r) => {
     const route = r as Route & { file?: { name: string; data: Uint8Array } }
-    if (route.name === 'envelope-new' && route.file) {
-      setPendingFile(route.file)
+    if ((route.name === 'envelope-new' || route.name === 'self-sign') && route.file) {
+      if (route.name === 'envelope-new') setPendingFile(route.file); else setPendingSelfSign(route.file)
+      const target = route.name
       go({ name: 'home' })
-      setTimeout(() => go({ name: 'envelope-new' }), 0)
+      setTimeout(() => go({ name: target }), 0)
     } else go(route)
   }), [go])
 

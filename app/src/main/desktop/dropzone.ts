@@ -3,15 +3,28 @@
 //    (global mouse/keyboard hook via uiohook-napi).
 //  - Floating bubble: a small always-on-top drop target at the screen edge that opens the radial.
 // The radial and result toasts are renderer views (#overlay, #toasts, #bubble) of the main UI bundle.
-import { BrowserWindow, ipcMain, screen, shell } from 'electron'
+import { BrowserWindow, ClipboardItem, clipboard, ipcMain, nativeImage, screen, shell } from 'electron'
 import { join, dirname, extname, basename } from 'path'
 import { promises as fs } from 'fs'
 import { readJson, writeJson } from '../vault'
 
-export interface DesktopSettings { shiftDrag: boolean; bubble: boolean }
+export interface DesktopSettings {
+  shiftDrag: boolean
+  bubble: boolean
+  /** Slices shown in the radial, in order (empty = defaults). */
+  slices: string[]
+  /** Last action used, repeated by dropping on the centre. */
+  last: { action: string; option?: string } | null
+  /** Dial look: theme id, size (0.8–1.25), glass opacity, hints, label case. */
+  look: { theme: string; scale: number; opacity: number; hints: boolean; labels: 'upper' | 'title' }
+  /** Where the user left the floating bubble. */
+  bubblePos?: { x: number; y: number }
+}
+export interface HistoryItem { title: string; sub: string; paths: string[]; at: number }
 const FILE = 'desktop-settings.json'
-const RADIAL = 460
-const BUBBLE = 64
+const HISTORY = 'desktop-history.json'
+const RADIAL = 600
+const BUBBLE = 80
 const TOASTS = { w: 380, h: 420 }
 
 let overlay: BrowserWindow | null = null
@@ -19,7 +32,15 @@ let toasts: BrowserWindow | null = null
 let bubble: BrowserWindow | null = null
 let hookStarted = false
 let hookEnabled = false
-let settings: DesktopSettings = { shiftDrag: true, bubble: true }
+let settings: DesktopSettings = {
+  shiftDrag: true, bubble: true, slices: [], last: null,
+  look: { theme: 'sunset', scale: 1, opacity: 0.96, hints: true, labels: 'upper' }
+}
+const radialSize = (): number => Math.round(RADIAL * (settings.look?.scale ?? 1))
+let history: HistoryItem[] = []
+let onHistory: () => void = () => {}
+/** Recent quick actions (newest first) for the tray menu. */
+export const recentActions = (): HistoryItem[] => history
 let openMain: (route: unknown) => void = () => {}
 
 const preload = (): string => join(__dirname, '../preload/index.js')
@@ -31,6 +52,7 @@ function glassWindow(w: number, h: number, extra: Electron.BrowserWindowConstruc
   const win = new BrowserWindow({
     width: w, height: h, show: false, frame: false, transparent: true, resizable: false, movable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: false, fullscreenable: false,
+    thickFrame: false, roundedCorners: false, // no Windows border/frame around the transparent window
     backgroundColor: '#00000000',
     webPreferences: { preload: preload(), sandbox: false, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
     ...extra
@@ -57,10 +79,11 @@ function ensureToasts(): BrowserWindow {
 /** Show the radial centred on a screen point. */
 export function showRadialAt(x: number, y: number): void {
   const win = ensureOverlay()
+  const size = radialSize()
   const d = screen.getDisplayNearestPoint({ x, y }).workArea
-  const left = Math.min(Math.max(x - RADIAL / 2, d.x), d.x + d.width - RADIAL)
-  const top = Math.min(Math.max(y - RADIAL / 2, d.y), d.y + d.height - RADIAL)
-  win.setBounds({ x: Math.round(left), y: Math.round(top), width: RADIAL, height: RADIAL })
+  const left = Math.min(Math.max(x - size / 2, d.x), d.x + d.width - size)
+  const top = Math.min(Math.max(y - size / 2, d.y), d.y + d.height - size)
+  win.setBounds({ x: Math.round(left), y: Math.round(top), width: size, height: size })
   win.webContents.send('overlay:open')
   win.showInactive()
 }
@@ -80,7 +103,13 @@ function showBubble(): void {
   if (bubble && !bubble.isDestroyed()) { bubble.showInactive(); return }
   bubble = glassWindow(BUBBLE, BUBBLE)
   const d = screen.getPrimaryDisplay().workArea
-  bubble.setBounds({ x: d.x + d.width - BUBBLE - 8, y: Math.round(d.y + d.height * 0.42), width: BUBBLE, height: BUBBLE })
+  const saved = settings.bubblePos
+  const onScreen = saved && screen.getAllDisplays().some((s) => {
+    const a = s.workArea
+    return saved.x >= a.x && saved.y >= a.y && saved.x + BUBBLE <= a.x + a.width && saved.y + BUBBLE <= a.y + a.height
+  })
+  const pos = onScreen ? saved! : { x: d.x + d.width - BUBBLE - 8, y: Math.round(d.y + d.height * 0.42) }
+  bubble.setBounds({ ...pos, width: BUBBLE, height: BUBBLE })
   bubble.loadURL(viewUrl('bubble'))
   bubble.once('ready-to-show', () => bubble?.showInactive())
 }
@@ -133,14 +162,28 @@ async function freePath(dir: string, name: string): Promise<string> {
   throw new Error('Could not find a free file name')
 }
 
-export async function startDropzone(opts: { openMain: (route: unknown) => void }): Promise<void> {
+export async function startDropzone(opts: { openMain: (route: unknown) => void; onHistory?: () => void }): Promise<void> {
   openMain = opts.openMain
-  settings = { ...settings, ...(await readJson<Partial<DesktopSettings>>(FILE, {})) }
+  onHistory = opts.onHistory ?? onHistory
+  const saved = await readJson<Partial<DesktopSettings>>(FILE, {})
+  settings = { ...settings, ...saved, look: { ...settings.look, ...(saved.look ?? {}) } }
+  history = (await readJson<HistoryItem[]>(HISTORY, [])).slice(0, 20)
 
   ipcMain.handle('desktop:getSettings', () => settings)
   ipcMain.handle('desktop:setSettings', async (_e, patch: Partial<DesktopSettings>) => {
     if (typeof patch?.shiftDrag === 'boolean') settings.shiftDrag = patch.shiftDrag
     if (typeof patch?.bubble === 'boolean') settings.bubble = patch.bubble
+    if (patch?.look && typeof patch.look === 'object') {
+      const l = patch.look
+      settings.look = {
+        theme: typeof l.theme === 'string' ? l.theme : settings.look.theme,
+        scale: typeof l.scale === 'number' ? Math.min(1.25, Math.max(0.8, l.scale)) : settings.look.scale,
+        opacity: typeof l.opacity === 'number' ? Math.min(1, Math.max(0.6, l.opacity)) : settings.look.opacity,
+        hints: typeof l.hints === 'boolean' ? l.hints : settings.look.hints,
+        labels: l.labels === 'title' ? 'title' : l.labels === 'upper' ? 'upper' : settings.look.labels
+      }
+    }
+    if (Array.isArray(patch?.slices)) settings.slices = patch.slices.filter((x) => typeof x === 'string').slice(0, 16)
     await writeJson(FILE, settings)
     await apply()
     return settings
@@ -149,10 +192,36 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void }
   ipcMain.on('bubble:dragenter', () => {
     if (!bubble || bubble.isDestroyed()) return
     const b = bubble.getBounds()
-    showRadialAt(b.x + b.width / 2 - RADIAL / 2 + 40, b.y + b.height / 2)
+    showRadialAt(b.x + b.width / 2 - radialSize() / 2 + 40, b.y + b.height / 2)
   })
   ipcMain.on('bubble:click', () => openMain({ name: 'home' }))
+  // Drag the bubble anywhere; it stays on screen and remembers the spot
+  let moveStart: { x: number; y: number } | null = null
+  ipcMain.on('bubble:dragstart', () => { if (bubble && !bubble.isDestroyed()) { const b = bubble.getBounds(); moveStart = { x: b.x, y: b.y } } })
+  ipcMain.on('bubble:move', (_e, m: { dx: number; dy: number }) => {
+    if (!bubble || bubble.isDestroyed() || !moveStart) return
+    const target = { x: Math.round(moveStart.x + m.dx), y: Math.round(moveStart.y + m.dy) }
+    const a = screen.getDisplayNearestPoint({ x: target.x + BUBBLE / 2, y: target.y + BUBBLE / 2 }).workArea
+    target.x = Math.min(Math.max(target.x, a.x), a.x + a.width - BUBBLE)
+    target.y = Math.min(Math.max(target.y, a.y), a.y + a.height - BUBBLE)
+    bubble.setBounds({ ...target, width: BUBBLE, height: BUBBLE })
+  })
+  ipcMain.on('bubble:dragend', () => {
+    moveStart = null
+    if (!bubble || bubble.isDestroyed()) return
+    const b = bubble.getBounds()
+    settings.bubblePos = { x: b.x, y: b.y }
+    void writeJson(FILE, settings)
+  })
   ipcMain.on('overlay:hide', () => hideRadial())
+  // "Show on screen" from Settings: open the dial in the middle of the screen for a few seconds
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
+  ipcMain.on('desktop:preview', () => {
+    const d = screen.getPrimaryDisplay().workArea
+    showRadialAt(d.x + d.width / 2, d.y + d.height / 2)
+    clearTimeout(previewTimer)
+    previewTimer = setTimeout(() => hideRadial(), 3500)
+  })
   // protect asks for a password, so the radial needs keyboard focus for a moment
   ipcMain.on('overlay:focus', () => { if (overlay && !overlay.isDestroyed()) { overlay.setFocusable(true); overlay.focus() } })
 
@@ -170,7 +239,34 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void }
     toasts.setIgnoreMouseEvents(!on, { forward: true })
   })
   ipcMain.on('toasts:empty', () => { if (toasts && !toasts.isDestroyed()) toasts.hide() })
-  ipcMain.on('quick:esign', (_e, f: { name: string; data: Uint8Array }) => openMain({ name: 'envelope-new', file: f }))
+  ipcMain.on('quick:handoff', (_e, f: { route: 'envelope-new' | 'self-sign'; name: string; data: Uint8Array }) =>
+    openMain({ name: f.route === 'self-sign' ? 'self-sign' : 'envelope-new', file: { name: f.name, data: f.data } }))
+  ipcMain.on('quick:last', (_e, l: { action: string; option?: string }) => {
+    settings.last = { action: String(l?.action), option: l?.option ? String(l.option) : undefined }
+    void writeJson(FILE, settings)
+  })
+  ipcMain.on('quick:history', (_e, h: Omit<HistoryItem, 'at'>) => {
+    history = [{ title: String(h.title), sub: String(h.sub), paths: (h.paths ?? []).map(String), at: Date.now() }, ...history].slice(0, 20)
+    void writeJson(HISTORY, history)
+    onHistory()
+  })
+  // Copy results: images go on the clipboard as pictures; other files as files (paste in Explorer, email, chat)
+  ipcMain.handle('quick:copy', async (_e, paths: string[]) => {
+    const one = paths[0]
+    if (!one) return 'none'
+    if (paths.length === 1 && /\.(png|jpe?g|webp)$/i.test(one)) {
+      const png = nativeImage.createFromPath(one).toPNG()
+      if (png.length) { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })]); return 'image' }
+    }
+    if (process.platform === 'win32') {
+      // Windows FileNameW format: one UTF-16 path, NUL-terminated (paste in Explorer, Outlook, Teams…)
+      const bytes = Buffer.from(one + String.fromCharCode(0), 'ucs2')
+      await clipboard.write([new ClipboardItem({ 'electron application/osclipboard;format="FileNameW"': new Blob([new Uint8Array(bytes)]) })])
+      return 'file'
+    }
+    await clipboard.writeText(paths.join(String.fromCharCode(10)))
+    return 'text'
+  })
 
   await apply()
 }

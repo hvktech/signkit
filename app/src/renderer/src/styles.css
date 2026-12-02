@@ -133,3 +133,10 @@ html.desk, html.desk body, html.desk #root { background: transparent !important;
 .desk-bubble:hover { transform: scale(1.08); }
 @keyframes desk-in { from { opacity: 0; transform: translateY(12px) scale(.96); } }
 @keyframes desk-rot { to { transform: rotate(360deg); } }
+.desk-sub { animation: desk-sub .16s ease-out; transform-origin: 300px 300px; }
+@keyframes desk-sub { from { opacity: 0; transform: scale(.92); } }
+html.desk, html.desk body { margin: 0; border: 0; outline: 0; }
+.desk-bubble { cursor: grab; touch-action: none; user-select: none; }
+.desk-bubble:active { cursor: grabbing; }
+/* bubble sits in the middle of an 80px transparent window so its shadow is never clipped */
+.desk-bubble { margin: 12px; box-shadow: 0 4px 12px rgba(242,85,122,.4); }

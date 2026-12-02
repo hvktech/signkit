@@ -7,7 +7,8 @@ import { registerConvertIpc } from './ipc/convert'
 import { registerEsignIpc, hasWaitingLinks, waitingLinkCount } from './ipc/esign'
 import { getSigningSettings, shutdownLinks } from './esign/links'
 import { registerMailIpc } from './ipc/mail'
-import { startDropzone, stopDropzone, dropzoneActive } from './desktop/dropzone'
+import { registerMediaIpc } from './media/media'
+import { startDropzone, stopDropzone, dropzoneActive, recentActions } from './desktop/dropzone'
 import type { Profile } from '@shared/types'
 
 let win: BrowserWindow | null = null
@@ -29,15 +30,29 @@ function showWindow(): void {
 
 /** Tray icon: SignKit keeps serving signing links while the window is closed. */
 function ensureTray(): void {
-  if (tray) return
+  if (tray) { refreshTrayMenu(); return }
   tray = new Tray(nativeImage.createFromPath(join(__dirname, '../../resources/icon.png')).resize({ width: 16, height: 16 }))
   tray.setToolTip('SignKit - signing links stay available while SignKit runs')
+  refreshTrayMenu()
+  tray.on('click', showWindow)
+}
+/** Tray menu with the recent desktop quick actions (click to show the result in its folder). */
+function refreshTrayMenu(): void {
+  if (!tray) return
+  const recent = recentActions().slice(0, 8).filter((h) => h.paths.length)
+  const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open SignKit', click: showWindow },
+    {
+      label: 'Recent actions', enabled: recent.length > 0,
+      submenu: recent.length ? recent.map((h) => ({
+        label: `${h.title}: ${fileName(h.paths[0])}${h.paths.length > 1 ? ` +${h.paths.length - 1}` : ''}`,
+        click: () => shell.showItemInFolder(h.paths[0])
+      })) : [{ label: 'Nothing yet', enabled: false }]
+    },
     { type: 'separator' },
     { label: 'Quit SignKit', click: () => { quitting = true; app.quit() } }
   ]))
-  tray.on('click', showWindow)
 }
 
 function createWindow(): void {
@@ -186,6 +201,7 @@ app.whenReady().then(async () => {
   registerConvertIpc()
   registerEsignIpc()
   registerMailIpc()
+  registerMediaIpc()
   createWindow()
   if (startHidden) ensureTray()
   // Start with Windows (on by default) so links come back after a restart.
@@ -193,6 +209,7 @@ app.whenReady().then(async () => {
   void refreshWaiting()
   // Desktop drop shortcut (Shift-drag radial and floating bubble)
   void startDropzone({
+    onHistory: refreshTrayMenu,
     openMain: (route) => {
       showWindow()
       const send = (): void => win?.webContents.send('app:route', route)

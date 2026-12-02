@@ -1,9 +1,9 @@
 appId: app.signkit.desktop
 productName: SignKit
 directories: { buildResources: build, output: dist }
-files: ['out/**', 'resources/**', 'package.json']
+files: ['out/**', 'resources/**', 'package.json', '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**', '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**']
 icon: build/icon.png
-asarUnpack: ['resources/**', 'node_modules/tesseract.js/**', 'node_modules/tesseract.js-core/**', 'node_modules/uiohook-napi/**']
+asarUnpack: ['resources/**', 'node_modules/tesseract.js/**', 'node_modules/tesseract.js-core/**', 'node_modules/uiohook-napi/**', 'node_modules/onnxruntime-node/**']
 npmRebuild: false
 win: { target: nsis, artifactName: '${productName}-Setup-${version}.${ext}' }
 nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true }
@@ -21,6 +21,8 @@ extraResources:
       - 'qpdf/**'
       - 'tessdata/**'
       - 'cloudflared/**'
+      - 'ffmpeg/**'
+      - 'models/**'
       - 'libreoffice/**'
       - '!libreoffice/share/extensions/**'
       - '!libreoffice/share/gallery/**'
