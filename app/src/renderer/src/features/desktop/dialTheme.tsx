@@ -49,3 +49,28 @@ export function DialPreview({ look, size = 180, labels }: { look: DialLook; size
     </svg>
   )
 }
+
+// ---------------- Floating bubble ----------------
+export interface BubbleLook { style: 'orb' | 'glass' | 'ring' | 'minimal'; theme: string; size: number; animate: boolean }
+export const DEFAULT_BUBBLE: BubbleLook = { style: 'orb', theme: 'dial', size: 1, animate: true }
+export const BUBBLE_STYLES: { id: BubbleLook['style']; name: string }[] = [
+  { id: 'orb', name: 'Glow orb' }, { id: 'glass', name: 'Glass' }, { id: 'ring', name: 'Neon ring' }, { id: 'minimal', name: 'Minimal' }
+]
+
+/** The bubble itself: a drop-into-tray mark with a sparkle, in the chosen style and colours. */
+export function BubbleVisual({ look, dialTheme, hot = false, px = 64 }: { look: BubbleLook; dialTheme?: string; hot?: boolean; px?: number }): React.ReactElement {
+  const t = themeById(look.theme === 'dial' ? dialTheme : look.theme)
+  const style = { '--a': t.hot[0], '--b': t.hot[1], '--s': `${Math.round(px * look.size)}px` } as React.CSSProperties
+  return (
+    <div className={`skb ${look.style}${look.animate ? ' anim' : ''}${hot ? ' hot' : ''}`} style={style}>
+      <span className="skb-halo" /><span className="skb-ring" /><span className="skb-core" />
+      <svg viewBox="0 0 24 24" className="skb-icon" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        {hot ? (<><circle cx="12" cy="12" r="8" /><path d="M12 8v8M8 12h8" /></>) : (<>
+          <path d="M4 14v2.5A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5V14" />
+          <path d="M11 4v10" /><path d="M7 10.5 11 14.5l4-4" />
+          <path className="skb-spark" d="M18.5 2.8l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z" fill="currentColor" strokeWidth="1" />
+        </>)}
+      </svg>
+    </div>
+  )
+}

@@ -140,3 +140,36 @@ html.desk, html.desk body { margin: 0; border: 0; outline: 0; }
 .desk-bubble:active { cursor: grabbing; }
 /* bubble sits in the middle of an 80px transparent window so its shadow is never clipped */
 .desk-bubble { margin: 12px; box-shadow: 0 4px 12px rgba(242,85,122,.4); }
+
+/* ---- Floating bubble (v1.4) ---- */
+.skb { --a: #ff8a5c; --b: #f2557a; --s: 64px; position: relative; width: var(--s); height: var(--s); display: grid; place-items: center;
+  border-radius: 9999px; color: #fff; cursor: grab; touch-action: none; user-select: none; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+.skb:hover { transform: scale(1.08); }
+.skb:active { cursor: grabbing; }
+.skb.hot { transform: scale(1.18); }
+.skb > span { position: absolute; border-radius: inherit; pointer-events: none; }
+.skb-core { inset: 0; background: radial-gradient(circle at 30% 24%, rgba(255,255,255,.6), transparent 46%), linear-gradient(135deg, var(--a), var(--b));
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--b) 45%, transparent), inset 0 -4px 10px rgba(0,0,0,.14); }
+.skb-halo { inset: -9px; opacity: 0; background: radial-gradient(circle, color-mix(in srgb, var(--a) 60%, transparent) 35%, transparent 70%); }
+.skb-ring { inset: -4px; opacity: 0; background: conic-gradient(from 0deg, var(--a), var(--b), rgba(255,255,255,.7), var(--a));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); }
+.skb-icon { position: relative; width: 46%; height: 46%; filter: drop-shadow(0 1px 1px rgba(0,0,0,.22)); pointer-events: none; }
+.skb.orb .skb-halo { opacity: .55; }
+.skb.glass { color: var(--b); }
+.skb.glass .skb-core { background: radial-gradient(circle at 30% 24%, #fff, rgba(255,255,255,.82)); box-shadow: 0 5px 14px rgba(20,24,40,.22), inset 0 0 0 1px rgba(255,255,255,.9); }
+.skb.glass .skb-ring { opacity: 1; }
+.skb.ring { color: var(--a); }
+.skb.ring .skb-core { background: radial-gradient(circle at 30% 24%, #2a3044, #121622); box-shadow: 0 5px 14px rgba(0,0,0,.35), 0 0 14px color-mix(in srgb, var(--a) 40%, transparent); }
+.skb.ring .skb-ring { opacity: 1; inset: -3px; }
+.skb.minimal .skb-core { background: var(--b); box-shadow: 0 3px 8px rgba(0,0,0,.22); }
+.skb.anim.orb .skb-halo { animation: skb-pulse 2.6s ease-in-out infinite; }
+.skb.anim .skb-ring { animation: skb-spin 4.5s linear infinite; }
+.skb.anim .skb-icon { animation: skb-bob 3.2s ease-in-out infinite; }
+.skb.anim .skb-spark { transform-origin: 18.5px 5px; animation: skb-twinkle 2.2s ease-in-out infinite; }
+.skb.hot .skb-halo { opacity: 1; animation: skb-pulse .7s ease-in-out infinite; }
+.skb.hot .skb-ring { opacity: 1; animation: skb-spin 1s linear infinite; }
+@keyframes skb-pulse { 0%, 100% { transform: scale(.86); opacity: .3; } 50% { transform: scale(1.12); opacity: .85; } }
+@keyframes skb-spin { to { transform: rotate(360deg); } }
+@keyframes skb-bob { 0%, 100% { transform: translateY(1px); } 50% { transform: translateY(-2px); } }
+@keyframes skb-twinkle { 0%, 100% { transform: scale(.6) rotate(0); opacity: .6; } 50% { transform: scale(1.15) rotate(45deg); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .skb.anim *, .skb.hot * { animation: none !important; } }

@@ -1,7 +1,7 @@
 {
   "name": "signkit",
   "productName": "SignKit",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "Offline, private e-signature and PDF toolkit",
   "main": "out/main/index.js",
   "author": "SignKit",

@@ -6,13 +6,14 @@ import MailAccountsPanel from '../mail/MailAccountsPanel'
 import CertificatePanel from '../esign/CertificatePanel'
 import { tunnelLabel, useTunnel } from '../esign/tunnel'
 import { ACTIONS, DEFAULT_SLICES } from '../desktop/actions'
-import { DIAL_THEMES, DEFAULT_LOOK, DialPreview, type DialLook } from '../desktop/dialTheme'
+import { DIAL_THEMES, DEFAULT_LOOK, DialPreview, type DialLook, BubbleVisual, BUBBLE_STYLES, DEFAULT_BUBBLE, type BubbleLook } from '../desktop/dialTheme'
 
-type Tab = 'profile' | 'mail' | 'certificate' | 'about' | 'signing'
+type Tab = 'profile' | 'mail' | 'certificate' | 'about' | 'signing' | 'desktop'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'profile', label: 'Profile' },
   { key: 'mail', label: 'Email accounts' },
   { key: 'signing', label: 'Signing link' },
+  { key: 'desktop', label: 'Bubble & dial' },
   { key: 'certificate', label: 'Signing certificate' },
   { key: 'about', label: 'Privacy & data' }
 ]
@@ -38,7 +39,8 @@ export default function SettingsPage({ tab = 'profile' }: { tab?: Tab }) {
       </div>
       {tab === 'profile' && <ProfilePanel />}
       {tab === 'mail' && <MailAccountsPanel />}
-      {tab === 'signing' && <div className="flex flex-col gap-5"><SigningLinkPanel /><DesktopShortcutPanel /></div>}
+      {tab === 'signing' && <SigningLinkPanel />}
+      {tab === 'desktop' && <DesktopShortcutPanel />}
       {tab === 'certificate' && <CertificatePanel />}
       {tab === 'about' && <AboutPanel />}
     </div>
@@ -200,7 +202,7 @@ function AboutPanel() {
 }
 
 function DesktopShortcutPanel() {
-  type D = { shiftDrag: boolean; bubble: boolean; slices: string[]; look?: Partial<DialLook> }
+  type D = { shiftDrag: boolean; bubble: boolean; slices: string[]; look?: Partial<DialLook>; bubbleLook?: Partial<BubbleLook> }
   const [d, setD] = useState<D | null>(null)
   useEffect(() => { window.api.invoke<D>('desktop:getSettings').then(setD).catch(() => {}) }, [])
   if (!d) return null
@@ -210,6 +212,8 @@ function DesktopShortcutPanel() {
   const on = d.slices?.length ? d.slices : DEFAULT_SLICES
   const look: DialLook = { ...DEFAULT_LOOK, ...(d.look ?? {}) }
   const setLook = (p: Partial<DialLook>): void => { setD({ ...d, look: { ...look, ...p } }); void patch({ look: { ...look, ...p } }) }
+  const bl: BubbleLook = { ...DEFAULT_BUBBLE, ...(d.bubbleLook ?? {}) }
+  const setBl = (p: Partial<BubbleLook>): void => { setD({ ...d, bubbleLook: { ...bl, ...p } }); void patch({ bubbleLook: { ...bl, ...p } }) }
   const previewLabels = on.slice(0, 8).map((id) => ACTIONS.find((a) => a.id === id)?.label ?? '')
   const off = ACTIONS.filter((a) => !on.includes(a.id))
   const move = (i: number, by: number): void => {
@@ -223,10 +227,57 @@ function DesktopShortcutPanel() {
       <h3 className="text-base font-bold">Desktop drop shortcut</h3>
       <p className="mb-4 mt-1 text-sm text-muted">Convert files, run PDF tools or send for e-sign straight from File Explorer or the desktop. Results are saved next to the original file.</p>
       <div className="flex flex-col gap-4">
-        <Toggle checked={d.shiftDrag} onChange={(v) => void patch({ shiftDrag: v })} label="Shift-drag radial menu"
-          hint="Start dragging any file, press Shift, and drop it on a slice of the menu that appears under the cursor." />
         <Toggle checked={d.bubble} onChange={(v) => void patch({ bubble: v })} label="Floating drop bubble"
-          hint="A small SignKit bubble at the right edge of the screen. Drag files onto it to open the menu. Click it to open SignKit." />
+          hint="Drag files onto the bubble and the menu opens around it. Drag the bubble to move it, click it to open SignKit." />
+        <Toggle checked={d.shiftDrag} onChange={(v) => void patch({ shiftDrag: v })} label="Shift-drag menu (advanced)"
+          hint="Press Shift while dragging to open the menu under the cursor. In File Explorer, Shift also changes the selection, so the bubble is easier." />
+      </div>
+      <div className="mt-6">
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-bold">Bubble look</h4>
+          <button className="text-xs font-semibold text-accent hover:underline" onClick={() => setBl(DEFAULT_BUBBLE)}>Reset</button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-start gap-5">
+          <div className="grid size-[208px] shrink-0 place-items-center rounded-2xl" style={{ background: 'linear-gradient(135deg,#7a3a8c,#ba4a78 55%,#ffb86b)' }}>
+            <BubbleVisual look={bl} dialTheme={look.theme} px={72} />
+          </div>
+          <div className="flex min-w-[240px] flex-1 flex-col gap-4">
+            <div>
+              <div className="mb-1.5 text-xs font-semibold text-muted">Style</div>
+              <div className="flex flex-wrap gap-2">
+                {BUBBLE_STYLES.map((s) => (
+                  <button key={s.id} onClick={() => setBl({ style: s.id })} aria-pressed={bl.style === s.id}
+                    className={cx('flex w-[76px] flex-col items-center gap-1.5 rounded-xl border p-2 text-[11px] font-semibold', bl.style === s.id ? 'border-accent text-accent' : 'border-line text-muted hover:border-accent/50')}>
+                    <span className="grid size-12 place-items-center rounded-lg" style={{ background: 'linear-gradient(135deg,#7a3a8c,#ffb86b)' }}>
+                      <BubbleVisual look={{ ...bl, style: s.id, size: 1, animate: false }} dialTheme={look.theme} px={30} />
+                    </span>
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-xs font-semibold text-muted">Colours</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[{ id: 'dial', name: 'Same as dial' }, ...DIAL_THEMES].map((t) => {
+                  const th = DIAL_THEMES.find((x) => x.id === (t.id === 'dial' ? look.theme : t.id)) ?? DIAL_THEMES[0]
+                  return (
+                    <button key={t.id} onClick={() => setBl({ theme: t.id })} aria-pressed={bl.theme === t.id}
+                      className={cx('flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold', bl.theme === t.id ? 'border-accent text-accent' : 'border-line text-muted hover:border-accent/50')}>
+                      <span className="size-3.5 rounded-full" style={{ background: `linear-gradient(135deg,${th.hot[0]},${th.hot[1]})` }} />{t.name}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <label className="text-xs font-semibold text-muted">Size · {Math.round(bl.size * 100)}%
+              <input type="range" min={75} max={130} step={5} value={Math.round(bl.size * 100)} onChange={(e) => setBl({ size: Number(e.target.value) / 100 })} className="mt-1 block w-full accent-[var(--color-accent)]" />
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-muted">
+              <input type="checkbox" checked={bl.animate} onChange={(e) => setBl({ animate: e.target.checked })} /> Animate (glow, spin and sparkle)
+            </label>
+          </div>
+        </div>
       </div>
       <div className="mt-6">
         <div className="flex items-center justify-between">

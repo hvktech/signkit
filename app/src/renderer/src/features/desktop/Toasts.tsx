@@ -1,5 +1,6 @@
 // Result toasts in the bottom-right corner (outside the main window).
 import { useEffect, useRef, useState } from 'react'
+import { BubbleVisual, DEFAULT_BUBBLE, type BubbleLook } from './dialTheme'
 import { FileCheck2, TriangleAlert, X, PenLine } from 'lucide-react'
 
 interface Toast { id: string; state: 'working' | 'done' | 'error'; title: string; sub: string; paths?: string[]; badge?: string }
@@ -75,7 +76,17 @@ export function Toasts(): React.ReactElement {
 
 export function Bubble(): React.ReactElement {
   // Press and drag to move the bubble; a short press without moving opens SignKit.
+  // Dragging a file onto it opens the dial (no Shift needed).
   const start = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const [look, setLook] = useState<BubbleLook>(DEFAULT_BUBBLE)
+  const [dial, setDial] = useState('sunset')
+  const [hot, setHot] = useState(false)
+  useEffect(() => {
+    type S = { bubbleLook?: Partial<BubbleLook>; look?: { theme?: string } }
+    const use = (st: S): void => { setLook({ ...DEFAULT_BUBBLE, ...(st.bubbleLook ?? {}) }); setDial(st.look?.theme ?? 'sunset') }
+    void api.invoke<S>('desktop:getSettings').then(use).catch(() => {})
+    return api.on('desktop:changed', (st) => use(st as S))
+  }, [])
   const down = (e: React.PointerEvent): void => {
     if (e.button !== 0) return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -98,13 +109,14 @@ export function Bubble(): React.ReactElement {
     if (!s.moved) api.send('bubble:click')
   }
   return (
-    <div className="desk-bubble" title="Drop files on SignKit · drag to move"
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-      onDragEnter={(e) => { e.preventDefault(); api.send('bubble:dragenter') }}
-      onDragOver={(e) => e.preventDefault()}>
-      <svg viewBox="0 0 24 24" className="pointer-events-none size-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-      </svg>
+    <div className="grid h-screen w-screen place-items-center">
+      <div title="Drag files here for the SignKit menu · drag to move · click to open"
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onDragEnter={(e) => { e.preventDefault(); setHot(true); api.send('bubble:dragenter') }}
+        onDragOver={(e) => { e.preventDefault(); api.send('bubble:dragenter') }}
+        onDragLeave={() => setHot(false)} onDrop={(e) => { e.preventDefault(); setHot(false) }}>
+        <BubbleVisual look={look} dialTheme={dial} hot={hot} />
+      </div>
     </div>
   )
 }

@@ -67,7 +67,11 @@ export function Overlay(): React.ReactElement {
     }
     load()
     const offs = [
-      api.on('overlay:open', () => { load(); dropped.current = false; setOpen(true); setHit({ slice: -1, option: -1 }); setExpanded(-1); setKinds([]); setAsk(null) }),
+      api.on('overlay:open', () => {
+        load(); dropped.current = false; setOpen(true); setHit({ slice: -1, option: -1 }); setExpanded(-1); setKinds([]); setAsk(null)
+        // Close by itself if no drag comes over it (e.g. the file was let go elsewhere)
+        clearTimeout(leaveTimer.current); leaveTimer.current = setTimeout(() => { if (!dropped.current) hide() }, 4500)
+      }),
       // Shift-drag: the mouse was released; if it wasn't over us, close
       api.on('overlay:mouseup', () => setTimeout(() => { if (!dropped.current) hide() }, 350))
     ]
@@ -186,6 +190,8 @@ export function Overlay(): React.ReactElement {
   const lastDef = last ? actionById(last.action) : null
   const lastOpt = lastDef ? [...(lastDef.options ?? []), ...Object.values(lastDef.optionsFor ?? {}).flat()].find((o) => o?.id === last?.option) : undefined
   const exp = expanded >= 0 ? slices[expanded] : null
+  // Tell the main process the dial is listening (registered after the effects above)
+  useEffect(() => { api.send('overlay:ready') }, [])
   return (
     <div className="desk-radial" onDragOver={onOver} onDragEnter={onOver} onDragLeave={onLeave} onDrop={(e) => void onDrop(e)}
       style={{ width: SIZE * look.scale, height: SIZE * look.scale, opacity: open ? 1 : 0, transform: open ? 'scale(1)' : 'scale(.85)' }}>

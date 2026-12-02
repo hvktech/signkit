@@ -19,12 +19,16 @@ export interface DesktopSettings {
   look: { theme: string; scale: number; opacity: number; hints: boolean; labels: 'upper' | 'title' }
   /** Where the user left the floating bubble. */
   bubblePos?: { x: number; y: number }
+  /** Bubble look: style, colours ('dial' = same as the dial theme), size and animation. */
+  bubbleLook: { style: 'orb' | 'glass' | 'ring' | 'minimal'; theme: string; size: number; animate: boolean }
+  /** Settings version (2: Shift-drag off by default, it makes Explorer select files). */
+  v?: number
 }
 export interface HistoryItem { title: string; sub: string; paths: string[]; at: number }
 const FILE = 'desktop-settings.json'
 const HISTORY = 'desktop-history.json'
 const RADIAL = 600
-const BUBBLE = 80
+const BUBBLE = 120
 const TOASTS = { w: 380, h: 420 }
 
 let overlay: BrowserWindow | null = null
@@ -34,8 +38,12 @@ let hookStarted = false
 let hookEnabled = false
 let settings: DesktopSettings = {
   shiftDrag: true, bubble: true, slices: [], last: null,
-  look: { theme: 'sunset', scale: 1, opacity: 0.96, hints: true, labels: 'upper' }
+  look: { theme: 'sunset', scale: 1, opacity: 0.96, hints: true, labels: 'upper' },
+  bubbleLook: { style: 'orb', theme: 'dial', size: 1, animate: true },
+  v: 2
 }
+let overlayReady = false
+let pendingOpen: (() => void) | null = null
 const radialSize = (): number => Math.round(RADIAL * (settings.look?.scale ?? 1))
 let history: HistoryItem[] = []
 let onHistory: () => void = () => {}
@@ -65,7 +73,9 @@ function glassWindow(w: number, h: number, extra: Electron.BrowserWindowConstruc
 function ensureOverlay(): BrowserWindow {
   if (overlay && !overlay.isDestroyed()) return overlay
   overlay = glassWindow(RADIAL, RADIAL)
+  overlayReady = false
   overlay.loadURL(viewUrl('overlay'))
+  overlay.on('closed', () => { overlay = null; overlayReady = false })
   return overlay
 }
 function ensureToasts(): BrowserWindow {
@@ -84,8 +94,10 @@ export function showRadialAt(x: number, y: number): void {
   const left = Math.min(Math.max(x - size / 2, d.x), d.x + d.width - size)
   const top = Math.min(Math.max(y - size / 2, d.y), d.y + d.height - size)
   win.setBounds({ x: Math.round(left), y: Math.round(top), width: size, height: size })
-  win.webContents.send('overlay:open')
-  win.showInactive()
+  // The dial page may still be loading the first time: open it once it says it is ready,
+  // otherwise the window shows up empty (the bug in 1.3.x).
+  const open = (): void => { if (win.isDestroyed()) return; win.webContents.send('overlay:open'); win.showInactive() }
+  if (overlayReady) open(); else pendingOpen = open
 }
 function hideRadial(): void {
   if (overlay && !overlay.isDestroyed() && overlay.isVisible()) { overlay.setFocusable(false); overlay.hide() }
@@ -189,7 +201,11 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void; 
   openMain = opts.openMain
   onHistory = opts.onHistory ?? onHistory
   const saved = await readJson<Partial<DesktopSettings>>(FILE, {})
-  settings = { ...settings, ...saved, look: { ...settings.look, ...(saved.look ?? {}) } }
+  settings = { ...settings, ...saved, look: { ...settings.look, ...(saved.look ?? {}) }, bubbleLook: { ...settings.bubbleLook, ...(saved.bubbleLook ?? {}) } }
+  if ((saved.v ?? 1) < 2) { settings.shiftDrag = false; settings.v = 2; await writeJson(FILE, settings) }
+  ipcMain.on('overlay:ready', () => { overlayReady = true; const o = pendingOpen; pendingOpen = null; o?.() })
+  // Load the dial in the background now, so it opens instantly on the first drop
+  setTimeout(() => ensureOverlay(), 1500)
   history = (await readJson<HistoryItem[]>(HISTORY, [])).slice(0, 20)
 
   ipcMain.handle('desktop:getSettings', () => settings)
@@ -206,16 +222,27 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void; 
         labels: l.labels === 'title' ? 'title' : l.labels === 'upper' ? 'upper' : settings.look.labels
       }
     }
+    if (patch?.bubbleLook && typeof patch.bubbleLook === 'object') {
+      const b = patch.bubbleLook
+      settings.bubbleLook = {
+        style: ['orb', 'glass', 'ring', 'minimal'].includes(b.style as string) ? b.style : settings.bubbleLook.style,
+        theme: typeof b.theme === 'string' ? b.theme : settings.bubbleLook.theme,
+        size: typeof b.size === 'number' ? Math.min(1.3, Math.max(0.75, b.size)) : settings.bubbleLook.size,
+        animate: typeof b.animate === 'boolean' ? b.animate : settings.bubbleLook.animate
+      }
+    }
     if (Array.isArray(patch?.slices)) settings.slices = patch.slices.filter((x) => typeof x === 'string').slice(0, 16)
     await writeJson(FILE, settings)
     await apply()
+    for (const w of [bubble, overlay]) if (w && !w.isDestroyed()) w.webContents.send('desktop:changed', settings)
     return settings
   })
   // bubble → radial when something is dragged onto it
   ipcMain.on('bubble:dragenter', () => {
     if (!bubble || bubble.isDestroyed()) return
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) return
     const b = bubble.getBounds()
-    showRadialAt(b.x + b.width / 2 - radialSize() / 2 + 40, b.y + b.height / 2)
+    showRadialAt(b.x + b.width / 2, b.y + b.height / 2)
   })
   ipcMain.on('bubble:click', () => openMain({ name: 'home' }))
   // Drag the bubble anywhere; it stays on screen and remembers the spot
