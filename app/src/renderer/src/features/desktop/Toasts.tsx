@@ -24,7 +24,16 @@ export function Toasts(): React.ReactElement {
     })
     schedule(t)
   }), [])
-  useEffect(() => { if (!list.length) { api.send('toasts:interactive', false); api.send('toasts:empty') } }, [list.length])
+  useEffect(() => { if (!list.length) api.send('toasts:empty') }, [list.length])
+  // Tell the main process where the cards are, so only they catch clicks
+  useEffect(() => {
+    if (!list.length) return
+    const report = (): void => api.send('toasts:rects', [...document.querySelectorAll('.desk-toast')].map((el) => {
+      const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }
+    }))
+    const id = requestAnimationFrame(report), late = setTimeout(report, 400)
+    return () => { cancelAnimationFrame(id); clearTimeout(late) }
+  }, [list])
 
   const act = (t: Toast, kind: 'open' | 'folder' | 'undo' | 'copy'): void => {
     const p = t.paths ?? []
@@ -38,7 +47,7 @@ export function Toasts(): React.ReactElement {
   return (
     <div className="desk-toasts">
       {list.map((t) => (
-        <div key={t.id} className="desk-toast" onMouseEnter={() => api.send('toasts:interactive', true)} onMouseLeave={() => api.send('toasts:interactive', false)}>
+        <div key={t.id} className="desk-toast">
           <div className={'desk-toast-icon ' + (t.state === 'error' ? 'err' : '')}>
             {t.state === 'working' ? <span className="desk-spin" /> : t.state === 'error' ? <TriangleAlert className="size-6" /> : t.title.startsWith('Opened') ? <PenLine className="size-6" /> : <FileCheck2 className="size-6" />}
           </div>

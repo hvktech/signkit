@@ -7,7 +7,7 @@
 **E-signatures and PDF tools that run entirely on your own PC.**
 Send documents for signature from your own email account. Signers sign in their browser from a link, with nothing to install. No subscription, no cloud account, no third-party server holding your documents.
 
-<a href="https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.3.0.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-ff7a1a?style=for-the-badge&logo=windows&logoColor=white" alt="Download the Windows installer" /></a>
+<a href="https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.3.2.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-ff7a1a?style=for-the-badge&logo=windows&logoColor=white" alt="Download the Windows installer" /></a>
 
 [Releases](https://github.com/hvktech/signkit/releases) · [Features](#features) · [How signing works](#how-signing-works) · [Build from source](#build-from-source)
 
@@ -21,8 +21,8 @@ Send documents for signature from your own email account. Signers sign in their 
 
 | | |
 |---|---|
-| **Windows installer** | [SignKit-Setup-1.3.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.3.0.exe) |
-| **Version** | 1.3.0 ([release notes](https://github.com/hvktech/signkit/releases/tag/v1.3.0)) |
+| **Windows installer** | [SignKit-Setup-1.3.2.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.3.2.exe) |
+| **Version** | 1.3.2 ([release notes](https://github.com/hvktech/signkit/releases/tag/v1.3.2)) |
 | **Requirements** | Windows 10 or 11, 64-bit |
 
 ## Features
@@ -83,7 +83,7 @@ SignKit starts with Windows and runs quietly in the tray, so links keep working.
 
 ## Install
 
-1. Download **[SignKit-Setup-1.3.0.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.3.0.exe)**.
+1. Download **[SignKit-Setup-1.3.2.exe](https://github.com/hvktech/signkit/releases/latest/download/SignKit-Setup-1.3.2.exe)**.
 2. Run it. The installer isn't code-signed yet, so Windows SmartScreen may show a warning. Click **More info → Run anyway**.
 3. Add your email account in **Settings → Email** and send your first document.
 

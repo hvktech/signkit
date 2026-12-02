@@ -91,6 +91,29 @@ function hideRadial(): void {
   if (overlay && !overlay.isDestroyed() && overlay.isVisible()) { overlay.setFocusable(false); overlay.hide() }
 }
 
+let toastRects: { x: number; y: number; w: number; h: number }[] = []
+let toastTimer: ReturnType<typeof setInterval> | null = null
+let toastClickable = false
+function setToastClickable(on: boolean): void {
+  if (!toasts || toasts.isDestroyed() || on === toastClickable) return
+  toastClickable = on
+  toasts.setIgnoreMouseEvents(!on, { forward: true })
+}
+function startToastWatch(): void {
+  if (toastTimer) return
+  toastTimer = setInterval(() => {
+    if (!toasts || toasts.isDestroyed() || !toasts.isVisible()) { stopToastWatch(); return }
+    const c = screen.getCursorScreenPoint(), b = toasts.getBounds()
+    const x = c.x - b.x, y = c.y - b.y
+    setToastClickable(toastRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h))
+  }, 60)
+}
+function stopToastWatch(): void {
+  if (toastTimer) clearInterval(toastTimer)
+  toastTimer = null
+  setToastClickable(false)
+}
+
 function placeToasts(): void {
   const win = ensureToasts()
   const d = screen.getPrimaryDisplay().workArea
@@ -234,11 +257,14 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void; 
   ipcMain.handle('quick:open', (_e, p: string) => shell.openPath(p))
   ipcMain.handle('quick:undo', (_e, paths: string[]) => Promise.all(paths.map((p) => shell.trashItem(p))))
   ipcMain.on('quick:toast', (_e, t: unknown) => { placeToasts(); toasts?.webContents.send('toasts:push', t) })
-  ipcMain.on('toasts:interactive', (_e, on: boolean) => {
-    if (!toasts || toasts.isDestroyed()) return
-    toasts.setIgnoreMouseEvents(!on, { forward: true })
+  // Forwarded hover events are unreliable on transparent windows in Windows, so watch the
+  // cursor here and make the window clickable only while it is over a toast card.
+  ipcMain.on('toasts:rects', (_e, r: { x: number; y: number; w: number; h: number }[]) => {
+    toastRects = Array.isArray(r) ? r : []
+    if (toastRects.length) startToastWatch()
   })
-  ipcMain.on('toasts:empty', () => { if (toasts && !toasts.isDestroyed()) toasts.hide() })
+  ipcMain.on('toasts:interactive', () => { /* superseded by the cursor watch */ })
+  ipcMain.on('toasts:empty', () => { toastRects = []; stopToastWatch(); if (toasts && !toasts.isDestroyed()) toasts.hide() })
   ipcMain.on('quick:handoff', (_e, f: { route: 'envelope-new' | 'self-sign'; name: string; data: Uint8Array }) =>
     openMain({ name: f.route === 'self-sign' ? 'self-sign' : 'envelope-new', file: { name: f.name, data: f.data } }))
   ipcMain.on('quick:last', (_e, l: { action: string; option?: string }) => {

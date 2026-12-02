@@ -14,7 +14,7 @@ import SettingsPage from './features/settings/SettingsPage'
 
 const NAV: { key: Route['name']; label: string; icon: ReactNode; route: Route }[] = [
   { key: 'home', label: 'Home', icon: <Home className="size-4" />, route: { name: 'home' } },
-  { key: 'tools', label: 'PDF Tools', icon: <Wrench className="size-4" />, route: { name: 'tools' } },
+  { key: 'tools', label: 'Tools', icon: <Wrench className="size-4" />, route: { name: 'tools' } },
   { key: 'self-sign', label: 'Sign myself', icon: <PenLine className="size-4" />, route: { name: 'self-sign' } },
   { key: 'envelopes', label: 'Documents', icon: <Send className="size-4" />, route: { name: 'envelopes' } },
   { key: 'history', label: 'History', icon: <History className="size-4" />, route: { name: 'history' } },

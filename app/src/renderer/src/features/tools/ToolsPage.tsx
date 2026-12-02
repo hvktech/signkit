@@ -9,7 +9,10 @@ const TINT: Record<Group, { icon: string; card: string; dot: string }> = {
   Optimize: { icon: 'bg-grad-lime', card: 'bg-[linear-gradient(160deg,rgba(198,227,119,.32),transparent_55%)]', dot: 'bg-lime' },
   Convert: { icon: 'bg-grad-sky', card: 'bg-[linear-gradient(160deg,rgba(126,200,242,.32),transparent_55%)]', dot: 'bg-sky' },
   Security: { icon: 'bg-grad-lavender', card: 'bg-[linear-gradient(160deg,rgba(201,195,242,.38),transparent_55%)]', dot: 'bg-lavender' },
-  Edit: { icon: 'bg-grad-mint', card: 'bg-[linear-gradient(160deg,rgba(124,203,209,.32),transparent_55%)]', dot: 'bg-mint' }
+  Edit: { icon: 'bg-grad-mint', card: 'bg-[linear-gradient(160deg,rgba(124,203,209,.32),transparent_55%)]', dot: 'bg-mint' },
+  Image: { icon: 'bg-grad-peach', card: 'bg-[linear-gradient(160deg,rgba(255,190,200,.34),transparent_55%)]', dot: 'bg-peach' },
+  Music: { icon: 'bg-grad-lavender', card: 'bg-[linear-gradient(160deg,rgba(201,195,242,.38),transparent_55%)]', dot: 'bg-lavender' },
+  Video: { icon: 'bg-grad-sky', card: 'bg-[linear-gradient(160deg,rgba(126,200,242,.32),transparent_55%)]', dot: 'bg-sky' }
 }
 import { ToolLayout } from './components'
 
@@ -23,8 +26,8 @@ export function ToolsPage() {
   return (
     <div className="mx-auto w-full max-w-[1180px]">
       <PageHeader
-        title="PDF Tools"
-        subtitle="Everything runs on this computer. Your files never leave it."
+        title="Tools"
+        subtitle="PDF, image, music and video tools. Everything runs on this computer. Your files never leave it."
         actions={
           <div className="relative w-72">
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tools…" className="h-12 border-line bg-panel pr-11 shadow-card" aria-label="Search tools" />
