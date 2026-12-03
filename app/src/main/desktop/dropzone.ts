@@ -81,8 +81,9 @@ function ensureOverlay(): BrowserWindow {
 function ensureToasts(): BrowserWindow {
   if (toasts && !toasts.isDestroyed()) return toasts
   toasts = glassWindow(TOASTS.w, TOASTS.h)
+  toastsReady = false
   toasts.loadURL(viewUrl('toasts'))
-  toasts.setIgnoreMouseEvents(true, { forward: true })
+  toasts.on('closed', () => { toasts = null; toastsReady = false })
   return toasts
 }
 
@@ -103,34 +104,23 @@ function hideRadial(): void {
   if (overlay && !overlay.isDestroyed() && overlay.isVisible()) { overlay.setFocusable(false); overlay.hide() }
 }
 
-let toastRects: { x: number; y: number; w: number; h: number }[] = []
-let toastTimer: ReturnType<typeof setInterval> | null = null
-let toastClickable = false
-function setToastClickable(on: boolean): void {
-  if (!toasts || toasts.isDestroyed() || on === toastClickable) return
-  toastClickable = on
-  toasts.setIgnoreMouseEvents(!on, { forward: true })
-}
-function startToastWatch(): void {
-  if (toastTimer) return
-  toastTimer = setInterval(() => {
-    if (!toasts || toasts.isDestroyed() || !toasts.isVisible()) { stopToastWatch(); return }
-    const c = screen.getCursorScreenPoint(), b = toasts.getBounds()
-    const x = c.x - b.x, y = c.y - b.y
-    setToastClickable(toastRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h))
-  }, 60)
-}
-function stopToastWatch(): void {
-  if (toastTimer) clearInterval(toastTimer)
-  toastTimer = null
-  setToastClickable(false)
-}
-
-function placeToasts(): void {
+// The toast window is sized to the toasts it shows (anchored bottom-right), so it never has to let
+// clicks through. Click-through switching is unreliable on Windows: the click still went to the desktop.
+let toastsReady = false
+const toastQueue: unknown[] = []
+let toastHeight = TOASTS.h
+function placeToasts(height = toastHeight): void {
   const win = ensureToasts()
+  toastHeight = Math.max(40, Math.min(TOASTS.h, Math.round(height)))
   const d = screen.getPrimaryDisplay().workArea
-  win.setBounds({ x: d.x + d.width - TOASTS.w - 12, y: d.y + d.height - TOASTS.h - 12, width: TOASTS.w, height: TOASTS.h })
+  win.setBounds({ x: d.x + d.width - TOASTS.w - 12, y: d.y + d.height - toastHeight - 12, width: TOASTS.w, height: toastHeight })
   if (!win.isVisible()) win.showInactive()
+}
+function pushToast(t: unknown): void {
+  const win = ensureToasts()
+  if (!toastsReady) { toastQueue.push(t); return }
+  placeToasts(TOASTS.h) // room for the new toast; shrinks again once it is measured
+  win.webContents.send('toasts:push', t)
 }
 
 // ---- Floating bubble ----
@@ -246,23 +236,38 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void; 
   })
   ipcMain.on('bubble:click', () => openMain({ name: 'home' }))
   // Drag the bubble anywhere; it stays on screen and remembers the spot
-  let moveStart: { x: number; y: number } | null = null
-  ipcMain.on('bubble:dragstart', () => { if (bubble && !bubble.isDestroyed()) { const b = bubble.getBounds(); moveStart = { x: b.x, y: b.y } } })
-  ipcMain.on('bubble:move', (_e, m: { dx: number; dy: number }) => {
-    if (!bubble || bubble.isDestroyed() || !moveStart) return
-    const target = { x: Math.round(moveStart.x + m.dx), y: Math.round(moveStart.y + m.dy) }
-    const a = screen.getDisplayNearestPoint({ x: target.x + BUBBLE / 2, y: target.y + BUBBLE / 2 }).workArea
-    target.x = Math.min(Math.max(target.x, a.x), a.x + a.width - BUBBLE)
-    target.y = Math.min(Math.max(target.y, a.y), a.y + a.height - BUBBLE)
-    bubble.setBounds({ ...target, width: BUBBLE, height: BUBBLE })
-  })
-  ipcMain.on('bubble:dragend', () => {
-    moveStart = null
+  // Moving the bubble: while it is held, follow the cursor from here (does not depend on the
+  // page getting pointer-move events). A press without moving counts as a click.
+  let hold: { bx: number; by: number; cx: number; cy: number; moved: boolean; timer: ReturnType<typeof setInterval> } | null = null
+  const endHold = (): void => {
+    if (!hold) return
+    clearInterval(hold.timer)
+    const moved = hold.moved
+    hold = null
     if (!bubble || bubble.isDestroyed()) return
+    if (!moved) { openMain({ name: 'home' }); return }
     const b = bubble.getBounds()
     settings.bubblePos = { x: b.x, y: b.y }
     void writeJson(FILE, settings)
+  }
+  ipcMain.on('bubble:dragstart', () => {
+    if (!bubble || bubble.isDestroyed()) return
+    if (hold) clearInterval(hold.timer)
+    const b = bubble.getBounds(), c = screen.getCursorScreenPoint()
+    const h = { bx: b.x, by: b.y, cx: c.x, cy: c.y, moved: false, timer: setInterval(() => {
+      if (!bubble || bubble.isDestroyed()) { endHold(); return }
+      const p = screen.getCursorScreenPoint(), dx = p.x - h.cx, dy = p.y - h.cy
+      if (!h.moved && Math.hypot(dx, dy) < 5) return
+      h.moved = true
+      const target = { x: h.bx + dx, y: h.by + dy }
+      const a = screen.getDisplayNearestPoint({ x: target.x + BUBBLE / 2, y: target.y + BUBBLE / 2 }).workArea
+      target.x = Math.min(Math.max(target.x, a.x - BUBBLE / 4), a.x + a.width - BUBBLE * 3 / 4)
+      target.y = Math.min(Math.max(target.y, a.y - BUBBLE / 4), a.y + a.height - BUBBLE * 3 / 4)
+      bubble.setBounds({ ...target, width: BUBBLE, height: BUBBLE })
+    }, 16) }
+    hold = h
   })
+  ipcMain.on('bubble:dragend', () => endHold())
   ipcMain.on('overlay:hide', () => hideRadial())
   // "Show on screen" from Settings: open the dial in the middle of the screen for a few seconds
   let previewTimer: ReturnType<typeof setTimeout> | undefined
@@ -283,15 +288,11 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void; 
   ipcMain.handle('quick:size', async (_e, p: string) => (await fs.stat(p)).size)
   ipcMain.handle('quick:open', (_e, p: string) => shell.openPath(p))
   ipcMain.handle('quick:undo', (_e, paths: string[]) => Promise.all(paths.map((p) => shell.trashItem(p))))
-  ipcMain.on('quick:toast', (_e, t: unknown) => { placeToasts(); toasts?.webContents.send('toasts:push', t) })
-  // Forwarded hover events are unreliable on transparent windows in Windows, so watch the
-  // cursor here and make the window clickable only while it is over a toast card.
-  ipcMain.on('toasts:rects', (_e, r: { x: number; y: number; w: number; h: number }[]) => {
-    toastRects = Array.isArray(r) ? r : []
-    if (toastRects.length) startToastWatch()
-  })
-  ipcMain.on('toasts:interactive', () => { /* superseded by the cursor watch */ })
-  ipcMain.on('toasts:empty', () => { toastRects = []; stopToastWatch(); if (toasts && !toasts.isDestroyed()) toasts.hide() })
+  ipcMain.on('quick:toast', (_e, t: unknown) => pushToast(t))
+  ipcMain.on('toasts:ready', () => { toastsReady = true; for (const t of toastQueue.splice(0)) pushToast(t) })
+  // The toasts page reports how tall the stack is; the window shrinks to fit it
+  ipcMain.on('toasts:size', (_e, h: number) => { if (typeof h === 'number' && h > 0 && toasts && !toasts.isDestroyed() && toasts.isVisible()) placeToasts(h) })
+  ipcMain.on('toasts:empty', () => { if (toasts && !toasts.isDestroyed()) toasts.hide() })
   ipcMain.on('quick:handoff', (_e, f: { route: 'envelope-new' | 'self-sign'; name: string; data: Uint8Array }) =>
     openMain({ name: f.route === 'self-sign' ? 'self-sign' : 'envelope-new', file: { name: f.name, data: f.data } }))
   ipcMain.on('quick:last', (_e, l: { action: string; option?: string }) => {

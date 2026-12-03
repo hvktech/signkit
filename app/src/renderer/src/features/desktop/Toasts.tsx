@@ -26,15 +26,20 @@ export function Toasts(): React.ReactElement {
     schedule(t)
   }), [])
   useEffect(() => { if (!list.length) api.send('toasts:empty') }, [list.length])
-  // Tell the main process where the cards are, so only they catch clicks
+  // Tell the main process how tall the stack is, so the window is exactly that big
   useEffect(() => {
     if (!list.length) return
-    const report = (): void => api.send('toasts:rects', [...document.querySelectorAll('.desk-toast')].map((el) => {
-      const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }
-    }))
-    const id = requestAnimationFrame(report), late = setTimeout(report, 400)
+    const report = (): void => {
+      const els = [...document.querySelectorAll('.desk-toast')]
+      if (!els.length) return
+      const top = Math.min(...els.map((el) => el.getBoundingClientRect().top))
+      api.send('toasts:size', window.innerHeight - top + 8)
+    }
+    const id = requestAnimationFrame(report), late = setTimeout(report, 450)
     return () => { cancelAnimationFrame(id); clearTimeout(late) }
   }, [list])
+  // Registered after the listener above: the main process can now send toasts
+  useEffect(() => { api.send('toasts:ready') }, [])
 
   const act = (t: Toast, kind: 'open' | 'folder' | 'undo' | 'copy'): void => {
     const p = t.paths ?? []
@@ -77,7 +82,6 @@ export function Toasts(): React.ReactElement {
 export function Bubble(): React.ReactElement {
   // Press and drag to move the bubble; a short press without moving opens SignKit.
   // Dragging a file onto it opens the dial (no Shift needed).
-  const start = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const [look, setLook] = useState<BubbleLook>(DEFAULT_BUBBLE)
   const [dial, setDial] = useState('sunset')
   const [hot, setHot] = useState(false)
@@ -87,31 +91,23 @@ export function Bubble(): React.ReactElement {
     void api.invoke<S>('desktop:getSettings').then(use).catch(() => {})
     return api.on('desktop:changed', (st) => use(st as S))
   }, [])
+  const holding = useRef(false)
   const down = (e: React.PointerEvent): void => {
     if (e.button !== 0) return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    start.current = { x: e.screenX, y: e.screenY, moved: false }
+    holding.current = true
     api.send('bubble:dragstart')
   }
-  const move = (e: React.PointerEvent): void => {
-    const s = start.current
-    if (!s) return
-    const dx = e.screenX - s.x, dy = e.screenY - s.y
-    if (!s.moved && Math.hypot(dx, dy) < 4) return
-    s.moved = true
-    api.send('bubble:move', { dx, dy })
-  }
   const up = (): void => {
-    const s = start.current
-    start.current = null
-    if (!s) return
+    if (!holding.current) return
+    holding.current = false
     api.send('bubble:dragend')
-    if (!s.moved) api.send('bubble:click')
   }
+  const move = (): void => {}
   return (
     <div className="grid h-screen w-screen place-items-center">
       <div title="Drag files here for the SignKit menu · drag to move · click to open"
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}
         onDragEnter={(e) => { e.preventDefault(); setHot(true); api.send('bubble:dragenter') }}
         onDragOver={(e) => { e.preventDefault(); api.send('bubble:dragenter') }}
         onDragLeave={() => setHot(false)} onDrop={(e) => { e.preventDefault(); setHot(false) }}>
