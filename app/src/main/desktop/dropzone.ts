@@ -268,6 +268,24 @@ export async function startDropzone(opts: { openMain: (route: unknown) => void; 
     hold = h
   })
   ipcMain.on('bubble:dragend', () => endHold())
+  // Move the bubble from Settings (works even when another app's window covers it)
+  ipcMain.handle('desktop:placeBubble', async (_e, spot: string) => {
+    const a = screen.getPrimaryDisplay().workArea, m = 8
+    const L = a.x - BUBBLE / 4 + m, Rx = a.x + a.width - BUBBLE * 3 / 4 - m
+    const T = a.y - BUBBLE / 4 + m, B = a.y + a.height - BUBBLE * 3 / 4 - m
+    const Mx = a.x + Math.round((a.width - BUBBLE) / 2), My = a.y + Math.round((a.height - BUBBLE) / 2)
+    const spots: Record<string, { x: number; y: number }> = {
+      'top-left': { x: L, y: T }, 'top': { x: Mx, y: T }, 'top-right': { x: Rx, y: T },
+      'left': { x: L, y: My }, 'right': { x: Rx, y: My },
+      'bottom-left': { x: L, y: B }, 'bottom': { x: Mx, y: B }, 'bottom-right': { x: Rx, y: B }
+    }
+    const p = spots[spot] ?? spots.right
+    settings.bubblePos = { x: Math.round(p.x), y: Math.round(p.y) }
+    await writeJson(FILE, settings)
+    if (bubble && !bubble.isDestroyed()) bubble.setBounds({ ...settings.bubblePos, width: BUBBLE, height: BUBBLE })
+    else if (settings.bubble) showBubble()
+    return true
+  })
   ipcMain.on('overlay:hide', () => hideRadial())
   // "Show on screen" from Settings: open the dial in the middle of the screen for a few seconds
   let previewTimer: ReturnType<typeof setTimeout> | undefined

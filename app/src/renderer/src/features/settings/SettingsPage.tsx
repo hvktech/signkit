@@ -273,6 +273,21 @@ function DesktopShortcutPanel() {
             <label className="text-xs font-semibold text-muted">Size · {Math.round(bl.size * 100)}%
               <input type="range" min={75} max={130} step={5} value={Math.round(bl.size * 100)} onChange={(e) => setBl({ size: Number(e.target.value) / 100 })} className="mt-1 block w-full accent-[var(--color-accent)]" />
             </label>
+            <div>
+              <div className="mb-1.5 text-xs font-semibold text-muted">Position on screen</div>
+              <div className="grid w-[132px] grid-cols-3 gap-1 rounded-xl border border-line bg-sunken p-1.5">
+                {(['top-left', 'top', 'top-right', 'left', '', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const).map((s, k) =>
+                  s ? (
+                    <button key={s} title={`Move the bubble to the ${s.replace('-', ' ')}`} aria-label={`Move the bubble to the ${s.replace('-', ' ')}`}
+                      onClick={() => void window.api.invoke('desktop:placeBubble', s).then(() => toast.ok('Bubble moved')).catch((e) => toast.error(e))}
+                      className="grid h-8 place-items-center rounded-lg bg-panel hover:bg-accent hover:text-accent-ink">
+                      <span className="size-2.5 rounded-full bg-current" />
+                    </button>
+                  ) : <span key={k} className="grid h-8 place-items-center text-[10px] text-faint">screen</span>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] text-muted">Or drag the bubble itself. Use these if another app's window covers it.</p>
+            </div>
             <label className="flex items-center gap-2 text-xs font-semibold text-muted">
               <input type="checkbox" checked={bl.animate} onChange={(e) => setBl({ animate: e.target.checked })} /> Animate (glow, spin and sparkle)
             </label>
